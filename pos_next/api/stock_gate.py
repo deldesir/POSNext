@@ -34,6 +34,10 @@ def validate(doc, method=None):
 		return
 	if doc.get("is_return"):
 		return
+	# with the company not allowing negative stock, ERPNext itself refuses the sale when it posts the
+	# stock ledger (NegativeStockError): this gate is the second half of the rule only
+	if not company_allows_negative_stock():
+		return
 	if not should_block(doc.pos_profile):
 		return
 	errors = collect_stock_errors(stock_rows(doc))
@@ -68,9 +72,14 @@ def stock_rows(doc) -> list[dict]:
 	return out
 
 
+def company_allows_negative_stock() -> bool:
+	"""Stock Settings' permission, a Stock Manager's decision."""
+	return bool(cint(frappe.db.get_single_value("Stock Settings", FIELD_ALLOW_NEGATIVE_STOCK) or 0))
+
+
 def should_block(pos_profile) -> bool:
 	"""Decide whether a sale past available stock is refused on this till."""
-	if not cint(frappe.db.get_single_value("Stock Settings", FIELD_ALLOW_NEGATIVE_STOCK) or 0):
+	if not company_allows_negative_stock():
 		return True
 
 	if not pos_profile:

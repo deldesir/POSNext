@@ -106,6 +106,37 @@ class TestItemLevelAllowance(unittest.TestCase):
 		self.assertEqual([e["item_code"] for e in errors], ["SKU-STRICT"])
 
 
+class TestValidateStepsAsideForErpnext(unittest.TestCase):
+	"""With the company not allowing negative stock, ERPNext's own refusal decides: the hook does nothing."""
+
+	def setUp(self):
+		self.db = MagicMock()
+		patcher = patch.object(stock_gate.frappe, "db", self.db)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def _doc(self):
+		doc = MagicMock()
+		doc.doctype = "Sales Invoice"
+		doc.pos_profile = "Till"
+		doc.get = lambda key, default=None: {"pos_profile": "Till", "update_stock": 1, "is_return": 0, "items": [], "packed_items": []}.get(key, default)
+		return doc
+
+	@patch("pos_next.api.stock_gate.collect_stock_errors")
+	def test_company_off_asks_nothing_more(self, mock_collect):
+		self.db.get_single_value.return_value = 0
+		stock_gate.validate(self._doc())
+		mock_collect.assert_not_called()
+
+	@patch("pos_next.api.stock_gate.stock_rows", return_value=[])
+	@patch("pos_next.api.stock_gate.collect_stock_errors", return_value=[])
+	def test_company_on_and_till_not_opted_in_checks_the_rows(self, mock_collect, _rows):
+		self.db.get_single_value.return_value = 1
+		self.db.get_value.side_effect = lambda doctype, *a, **k: 0 if doctype == "POS Settings" else 1
+		stock_gate.validate(self._doc())
+		mock_collect.assert_called_once()
+
+
 class TestShouldBlock(unittest.TestCase):
 	"""The company decides in Stock Settings; a till can only opt in to that decision."""
 
