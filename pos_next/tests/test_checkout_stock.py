@@ -120,6 +120,9 @@ class TestCheckoutStock(_SubmitPathBase):
 		item_code = self.items[0].name
 		before = self._stock(item_code)
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
+		# this fork's rule (pos_next.api.stock_gate): the company's permission reaches a till only when
+		# its POS Settings opted in; TestTillOptIn covers the till that did not
+		_opt_the_till_in(self.profile.name, 1)
 
 		result = self._sell(before + 1)
 
@@ -138,32 +141,55 @@ class TestCheckoutStock(_SubmitPathBase):
 		self.assertEqual(self._stock(item_code), -1)
 
 
-class TestTillOptIn(TestCheckoutStock):
+def _opt_the_till_in(profile, value):
+	"""The till's opt-in on its POS Settings row (created when the profile has none)."""
+	name = frappe.db.get_value("POS Settings", {"pos_profile": profile})
+	if not name:
+		name = (
+			frappe.get_doc({"doctype": "POS Settings", "pos_profile": profile, "enabled": 1})
+			.insert(ignore_permissions=True)
+			.name
+		)
+	frappe.db.set_value("POS Settings", name, {"enabled": 1, "allow_negative_stock": value})
+
+
+class TestTillOptIn(_SubmitPathBase):
 	"""The till's rule (pos_next.api.stock_gate): when the company allows negative stock, only a till
 	whose POS Settings opted in sells past zero; the others are refused before anything is posted."""
 
 	def setUp(self):
 		super().setUp()
+		frappe.db.savepoint("till_opt_in_test")
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
 		frappe.clear_document_cache("Stock Settings", "Stock Settings")
-		name = frappe.db.get_value("POS Settings", {"pos_profile": self.profile.name})
-		if not name:
-			name = (
-				frappe.get_doc({"doctype": "POS Settings", "pos_profile": self.profile.name, "enabled": 1})
-				.insert(ignore_permissions=True)
-				.name
-			)
-		self.settings_name = name
-		frappe.db.set_value("POS Settings", name, "enabled", 1)
 		frappe.db.set_value("POS Profile", self.profile.name, "posa_block_sale_beyond_available_qty", 1)
 
-	def _opt_in(self, value):
-		frappe.db.set_value("POS Settings", self.settings_name, "allow_negative_stock", value)
+	def tearDown(self):
+		frappe.db.rollback(save_point="till_opt_in_test")
+		frappe.clear_document_cache("Stock Settings", "Stock Settings")
+		super().tearDown()
+
+	def _stock(self, item_code):
+		return flt(
+			frappe.db.get_value(
+				"Bin", {"item_code": item_code, "warehouse": self.profile.warehouse}, "actual_qty"
+			)
+		)
+
+	def _cart(self, qty):
+		cart = build_invoice(self.profile, self.items, 1)
+		cart["items"][0]["qty"] = qty
+		cart["payments"][0]["amount"] = qty * cart["items"][0]["rate"]
+		return cart
+
+	def _sell(self, qty):
+		draft = invoices.update_invoice(json.dumps(self._cart(qty)))
+		return invoices.submit_invoice(invoice=json.dumps(draft), data="{}")
 
 	def test_a_till_that_did_not_opt_in_is_refused_although_the_company_allows(self):
 		item_code = self.items[0].name
 		before = self._stock(item_code)
-		self._opt_in(0)
+		_opt_the_till_in(self.profile.name, 0)
 
 		frappe.db.savepoint("till_test")
 		with self.assertRaises(frappe.ValidationError):
@@ -175,7 +201,7 @@ class TestTillOptIn(TestCheckoutStock):
 	def test_a_till_that_opted_in_sells_past_zero(self):
 		item_code = self.items[0].name
 		before = self._stock(item_code)
-		self._opt_in(1)
+		_opt_the_till_in(self.profile.name, 1)
 
 		result = self._sell(before + 1)
 
@@ -185,10 +211,9 @@ class TestTillOptIn(TestCheckoutStock):
 	def test_a_till_still_sells_within_its_stock_without_opting_in(self):
 		item_code = self.items[0].name
 		before = self._stock(item_code)
-		self._opt_in(0)
+		_opt_the_till_in(self.profile.name, 0)
 
 		result = self._sell(1)
 
 		self.assertEqual(fingerprint(result["name"])["docstatus"], 1)
 		self.assertEqual(self._stock(item_code), before - 1)
-
