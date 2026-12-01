@@ -136,3 +136,59 @@ class TestCheckoutStock(_SubmitPathBase):
 
 		self.assertEqual(fingerprint(result["name"])["docstatus"], 1)
 		self.assertEqual(self._stock(item_code), -1)
+
+
+class TestTillOptIn(TestCheckoutStock):
+	"""The till's rule (pos_next.api.stock_gate): when the company allows negative stock, only a till
+	whose POS Settings opted in sells past zero; the others are refused before anything is posted."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
+		frappe.clear_document_cache("Stock Settings", "Stock Settings")
+		name = frappe.db.get_value("POS Settings", {"pos_profile": self.profile.name})
+		if not name:
+			name = (
+				frappe.get_doc({"doctype": "POS Settings", "pos_profile": self.profile.name, "enabled": 1})
+				.insert(ignore_permissions=True)
+				.name
+			)
+		self.settings_name = name
+		frappe.db.set_value("POS Settings", name, "enabled", 1)
+		frappe.db.set_value("POS Profile", self.profile.name, "posa_block_sale_beyond_available_qty", 1)
+
+	def _opt_in(self, value):
+		frappe.db.set_value("POS Settings", self.settings_name, "allow_negative_stock", value)
+
+	def test_a_till_that_did_not_opt_in_is_refused_although_the_company_allows(self):
+		item_code = self.items[0].name
+		before = self._stock(item_code)
+		self._opt_in(0)
+
+		frappe.db.savepoint("till_test")
+		with self.assertRaises(frappe.ValidationError):
+			self._sell(before + 1)
+		frappe.db.rollback(save_point="till_test")
+
+		self.assertEqual(self._stock(item_code), before)
+
+	def test_a_till_that_opted_in_sells_past_zero(self):
+		item_code = self.items[0].name
+		before = self._stock(item_code)
+		self._opt_in(1)
+
+		result = self._sell(before + 1)
+
+		self.assertEqual(fingerprint(result["name"])["docstatus"], 1)
+		self.assertEqual(self._stock(item_code), -1)
+
+	def test_a_till_still_sells_within_its_stock_without_opting_in(self):
+		item_code = self.items[0].name
+		before = self._stock(item_code)
+		self._opt_in(0)
+
+		result = self._sell(1)
+
+		self.assertEqual(fingerprint(result["name"])["docstatus"], 1)
+		self.assertEqual(self._stock(item_code), before - 1)
+

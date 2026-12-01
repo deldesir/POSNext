@@ -166,6 +166,7 @@ doc_events = {
 		"validate": [
 			"pos_next.api.sales_invoice_hooks.validate",
 			"pos_next.api.wallet.validate_wallet_payment",
+			"pos_next.api.stock_gate.validate",
 			"pos_next.api.uom_guard.validate_conversion_factors",
 		],
 		"before_submit": "pos_next.authorization.gate.enforce_document",
