@@ -9,6 +9,7 @@ import {
 	printHTML as qzPrintHTML,
 	printRawCommands as qzPrintRawCommands,
 } from "@/utils/qzTray";
+import { usePOSSettingsStore } from "@/stores/posSettings";
 
 const log = logger.create("PrintInvoice");
 
@@ -31,9 +32,20 @@ function derivePaidAmount(invoiceData) {
 }
 
 /** "Name, Name" of the invoice's sales team, or "" (upstream: sales person on receipts). */
+/** POS Settings flag (default off): print the sales persons when an invoice has several. */
+function shouldPrintMultipleSalesPersons() {
+	try {
+		return Boolean(usePOSSettingsStore().settings?.print_multiple_sales_persons);
+	} catch (err) {
+		log.warn("Could not read print_multiple_sales_persons setting:", err);
+		return false;
+	}
+}
+
 function getSalesPersonNames(invoiceData) {
 	const salesTeam = invoiceData.sales_team;
 	if (!Array.isArray(salesTeam) || salesTeam.length === 0) return "";
+	if (salesTeam.length > 1 && !shouldPrintMultipleSalesPersons()) return "";
 	return salesTeam
 		.map((row) => row.sales_person_name || row.sales_person)
 		.filter(Boolean)
@@ -247,6 +259,11 @@ export function buildReceiptHTML(invoiceData) {
 			const pct = num(item.discount_percentage)
 				? ` ${formatQty(num(item.discount_percentage))} %`
 				: "";
+			const discountLabel =
+				item.discount_source === "friends_and_family" ||
+				item.posnext_discount_source === "friends_and_family"
+					? t("Friends & Family discount")
+					: t("Discount");
 			return `
 				<div class="pnr-item">
 					<div class="pnr-item-name">${escapeHTML(item.item_name || item.item_code)}</div>
@@ -255,7 +272,7 @@ export function buildReceiptHTML(invoiceData) {
 							? receiptLine(qtyText, t("Free"), "pnr-item-calc")
 							: receiptLine(`${qtyText} ×&nbsp;${money(unit)}`, money(gross), "pnr-item-calc")
 					}
-					${discounted ? receiptLine(`${t("Discount")}${pct}`, `-${money(gross - net)}`, "pnr-note") : ""}
+					${discounted ? receiptLine(`${discountLabel}${pct}`, `-${money(gross - net)}`, "pnr-note") : ""}
 					${
 						item.serial_no
 							? receiptLine(
@@ -435,6 +452,24 @@ function printLanguage(invoiceData) {
 // ============================================================================
 
 /**
+ * Open the server-rendered receipt (/printview) in a new window; false when the browser blocked it.
+ * The server renders it from the invoice name alone, so no invoice data has to be loaded first.
+ */
+function openPrintView(doctype, name, printFormat, letterhead) {
+	const params = new URLSearchParams({
+		doctype: doctype || "Sales Invoice",
+		name,
+		format: printFormat || DEFAULT_PRINT_FORMAT,
+		no_letterhead: letterhead ? 0 : 1,
+		_lang: "en",
+		trigger_print: 1,
+		_t: Date.now(),
+	});
+	if (letterhead) params.append("letterhead", letterhead);
+	return Boolean(window.open(withSubpath(`/printview?${params}`), "_blank", "width=800,height=600"));
+}
+
+/**
  * Open Frappe's /printview in a new browser window.
  * The page includes trigger_print=1 so the OS print dialog appears automatically.
  * Falls back to the hardcoded receipt template if the popup is blocked.
@@ -504,6 +539,12 @@ export async function printInvoiceByName(invoiceName, printFormat = null, letter
 		}
 		const settings = await resolvePrintSettings(localDoc.pos_profile, printFormat, letterhead);
 		return printInvoice(localDoc, settings.printFormat, settings.letterhead);
+	}
+	// The caller already knows the print format (the loaded POS Profile): the receipt needs no
+	// invoice fetch and no profile fetch. If the browser blocks the window, fall through to the
+	// fetched document, which the fallback receipt needs.
+	if (printFormat && openPrintView("Sales Invoice", invoiceName, printFormat, letterhead)) {
+		return true;
 	}
 	const invoiceDoc = await call("pos_next.api.invoices.get_invoice", {
 		invoice_name: invoiceName,

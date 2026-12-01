@@ -94,7 +94,11 @@ jinja = {
 # --------
 fixtures = [
 	{"dt": "Role", "filters": [["role_name", "in", ["POSNext Cashier", "Nexus POS Manager"]]]},
-	{"dt": "Custom DocPerm", "filters": [["role", "in", ["POSNext Cashier", "Nexus POS Manager"]]]},
+	{
+		"dt": "Custom DocPerm",
+		"filters": [["role", "in", ["POSNext Cashier", "Nexus POS Manager", "Customer", "POS User"]]],
+	},
+	{"dt": "Role Profile", "filters": [["role_profile", "in", ["POSNext Cashier"]]]},
 ]
 
 # Installation
@@ -102,6 +106,7 @@ fixtures = [
 
 # before_install = "pos_next.install.before_install"
 after_install = "pos_next.install.after_install"
+before_migrate = "pos_next.install.keep_standard_permissions"
 after_migrate = "pos_next.install.after_migrate"
 after_sync = "pos_next.install.after_sync"
 
@@ -150,13 +155,18 @@ doc_events = {
 			"pos_next.realtime_events.emit_customer_event",
 			"pos_next.api.wallet.create_wallet_on_customer_insert",
 		],
-		"on_update": "pos_next.realtime_events.emit_customer_event",
+		"validate": "pos_next.api.email_verification.protect_email_verification_fields",
+		"on_update": [
+			"pos_next.api.email_verification.reset_email_verification_on_email_change",
+			"pos_next.realtime_events.emit_customer_event",
+		],
 		"on_trash": "pos_next.realtime_events.emit_customer_event",
 	},
 	"Sales Invoice": {
 		"validate": [
 			"pos_next.api.sales_invoice_hooks.validate",
 			"pos_next.api.wallet.validate_wallet_payment",
+			"pos_next.api.stock_gate.validate",
 			"pos_next.api.uom_guard.validate_conversion_factors",
 		],
 		"before_submit": "pos_next.authorization.gate.enforce_document",
@@ -299,6 +309,8 @@ pos_next_customer_prepare = []
 pos_next_customer_after_insert = []
 # Add display fields (`note`) to customer search results: fn(customers: list[dict], pos_profile)
 pos_next_customer_annotate = []
+pos_next_customer_after_update = []
+pos_next_customer_resolve_existing = []
 
 
 website_route_rules = [

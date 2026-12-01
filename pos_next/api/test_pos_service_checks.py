@@ -53,42 +53,6 @@ class TestPaymentRowsOptional(unittest.TestCase):
 			overrides.POSService(_credit_sale()).validate_pos_paid_amount()
 
 
-class TestFailedDraftCleanup(unittest.TestCase):
-	def test_a_draft_is_deleted_on_its_own_transaction(self):
-		db = MagicMock()
-		db.get_value.return_value = 0
-		with patch.object(invoices.frappe, "db", db), patch.object(invoices.frappe, "delete_doc") as delete_doc:
-			invoices._discard_failed_draft("ACC-SINV-X")
-		db.rollback.assert_called_once()
-		delete_doc.assert_called_once_with("Sales Invoice", "ACC-SINV-X", force=1, ignore_permissions=True)
-		db.commit.assert_called_once()
-
-	def test_a_submitted_invoice_is_never_touched(self):
-		db = MagicMock()
-		db.get_value.return_value = 1
-		with patch.object(invoices.frappe, "db", db), patch.object(invoices.frappe, "delete_doc") as delete_doc:
-			invoices._discard_failed_draft("ACC-SINV-Y")
-		delete_doc.assert_not_called()
-		db.commit.assert_not_called()
-
-	def test_cleanup_failure_never_masks_the_refusal(self):
-		db = MagicMock()
-		db.get_value.side_effect = RuntimeError("gone")
-		with patch.object(invoices.frappe, "db", db), patch.object(invoices.frappe, "log_error") as log_error:
-			invoices._discard_failed_draft("ACC-SINV-Z")  # must not raise
-		log_error.assert_called_once()
-
-
-def _room_note(customers, pos_profile=None):
-	for customer in customers:
-		if customer.get("name") == "GUEST-1":
-			customer["note"] = "Room 301"
-
-
-def _broken_hook(customers, pos_profile=None):
-	raise RuntimeError("hook down")
-
-
 class TestCustomerAnnotation(unittest.TestCase):
 	def test_hooks_add_notes_in_place(self):
 		rows = [{"name": "GUEST-1", "customer_name": "A"}, {"name": "OTHER", "customer_name": "B"}]

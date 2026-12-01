@@ -297,7 +297,8 @@
 													class="block text-sm font-medium text-gray-700 mb-2 text-start"
 												>
 													{{ __("Sales Person") }}
-													<span class="ms-1 text-xs text-gray-400 font-normal"
+													<span
+														class="ms-1 text-xs text-gray-400 font-normal"
 														>({{ __("Optional") }})</span
 													>
 												</label>
@@ -379,6 +380,84 @@
 												</div>
 											</div>
 
+											<!-- PN-130: Friends & Family line — read-only breakdown -->
+											<div
+												v-if="isFnfItem"
+												class="border-t border-gray-200 pt-4"
+												data-testid="fnf-item-info"
+											>
+												<div
+													class="rounded-lg border border-pink-200 bg-pink-50 p-3 text-xs"
+												>
+													<div
+														class="flex items-center gap-1 font-semibold text-pink-800"
+													>
+														<FeatherIcon name="lock" class="w-3 h-3" />
+														{{
+															__(
+																"Friends & Family discount — set by the program, cannot be changed"
+															)
+														}}
+													</div>
+													<div
+														class="mt-2 grid grid-cols-3 gap-2 text-center"
+													>
+														<div>
+															<div class="text-gray-500">
+																{{ __("Original price") }}
+															</div>
+															<div
+																class="font-semibold text-gray-900"
+															>
+																{{
+																	formatCurrency(
+																		fnfBreakdown.original
+																	)
+																}}
+															</div>
+														</div>
+														<div>
+															<div class="text-gray-500">
+																{{ __("F&F discount") }}
+															</div>
+															<div
+																class="font-semibold text-pink-700"
+															>
+																-{{
+																	formatCurrency(
+																		fnfBreakdown.discount
+																	)
+																}}
+															</div>
+														</div>
+														<div>
+															<div class="text-gray-500">
+																{{ __("Final price") }}
+															</div>
+															<div
+																class="font-semibold text-gray-900"
+															>
+																{{
+																	formatCurrency(
+																		fnfBreakdown.final
+																	)
+																}}
+															</div>
+														</div>
+													</div>
+													<p
+														v-if="localItem && localItem.fnf_capped"
+														class="mt-2 text-amber-700"
+													>
+														{{
+															__(
+																"Friends & Family reduced by the discount limit"
+															)
+														}}
+													</p>
+												</div>
+											</div>
+
 											<!-- Item Discount Section (only if allowed by POS Profile) -->
 											<div
 												v-if="canEditItemDiscount"
@@ -451,10 +530,7 @@
 													v-if="hasPricingRules"
 													class="mt-2 text-xs text-amber-600 flex items-center gap-1"
 												>
-													<FeatherIcon
-														name="lock"
-														class="w-3 h-3"
-													/>
+													<FeatherIcon name="lock" class="w-3 h-3" />
 													{{ __("Locked (promotional offer)") }}
 												</p>
 											</div>
@@ -463,7 +539,11 @@
 												v-else-if="isItemLevelPromotion"
 												class="border-t border-gray-200 pt-4 text-xs text-amber-700"
 											>
-												{{ __("SKU promotion applied — discount is locked") }}
+												{{
+													__(
+														"SKU promotion applied — discount is locked"
+													)
+												}}
 											</div>
 
 											<!-- Totals -->
@@ -561,10 +641,8 @@ import {
 } from "@/utils/currency";
 import { call } from "@/utils/apiWrapper";
 import { loadSalesPersonsForProfile } from "@/utils/salesPersonsList";
-import {
-	scaleRateForUomChange,
-	shouldPreserveRateOnUomChange,
-} from "@/utils/uomPricingLock";
+import { isFnfLine, lineBreakdown } from "@/utils/friendsAndFamily";
+import { scaleRateForUomChange, shouldPreserveRateOnUomChange } from "@/utils/uomPricingLock";
 import { Button, FeatherIcon, createResource } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import SelectInput from "@/components/common/SelectInput.vue";
@@ -670,6 +748,8 @@ async function checkItemPromotion(itemCode, qty) {
 			item_code: itemCode,
 			company: company || undefined,
 			qty: quantity,
+			// a promotion limited to another warehouse must not lock this line's discount
+			warehouse: localWarehouse.value || undefined,
 		});
 		if (requestId !== promotionCheckRequestId) return;
 		const result = resp?.message ?? resp;
@@ -706,16 +786,17 @@ const hasPricingRules = computed(() => {
 	if (!localItem.value) return false;
 	if (localItem.value.is_free_item) return true;
 	if (itemHasActivePromotion.value) return true;
-	return isItemCoveredByOffer(
-		localItem.value,
-		offersStore.availableOffers,
-		localQuantity.value
-	);
+	return isItemCoveredByOffer(localItem.value, offersStore.availableOffers, localQuantity.value);
 });
 
 const isItemLevelPromotion = computed(() => {
 	return localItem.value?.discount_source === "item_level_promotion";
 });
+
+// PN-130: Friends & Family lines are priced by the program (Settings %), never
+// by the cashier — rate and discount stay read-only.
+const isFnfItem = computed(() => isFnfLine(localItem.value));
+const fnfBreakdown = computed(() => lineBreakdown(props.item || {}));
 
 const canEditItemDiscount = computed(() => {
 	return settingsStore.allowItemDiscount && !isItemLevelPromotion.value;
@@ -725,18 +806,21 @@ const canEditItemDiscount = computed(() => {
 // 1. POS Settings allows rate editing AND
 // 2. Item does NOT have pricing rules (promotional offers) applied / configured
 const canEditRate = computed(() => {
-	return settingsStore.allowUserToEditRate && !hasPricingRules.value;
+	return settingsStore.allowUserToEditRate && !hasPricingRules.value && !isFnfItem.value;
 });
 
 // Item discount editing is allowed only if no promotional offer covers this item
 const canEditDiscount = computed(() => {
-	return settingsStore.allowItemDiscount && !hasPricingRules.value;
+	return settingsStore.allowItemDiscount && !hasPricingRules.value && !isFnfItem.value;
 });
 
 // Tooltip message for why rate editing is disabled
 const rateEditDisabledReason = computed(() => {
 	if (!settingsStore.allowUserToEditRate) {
 		return __("Rate editing is disabled");
+	}
+	if (isFnfItem.value) {
+		return __("Locked (Friends & Family)");
 	}
 	if (hasPricingRules.value) {
 		return __("Locked (promotional offer)");
@@ -745,6 +829,9 @@ const rateEditDisabledReason = computed(() => {
 });
 
 const discountEditDisabledReason = computed(() => {
+	if (isFnfItem.value) {
+		return __("Friends & Family discount — set by the program, cannot be changed");
+	}
 	if (hasPricingRules.value) {
 		return __("Cannot add item discount while a promotional offer applies to this item");
 	}
@@ -829,10 +916,10 @@ watch(
 
 			// Initialize discount
 			const usesExactPromoDiscount =
-				(newItem.discount_source === "free_item" ||
-					newItem.discount_source === "gwp") &&
+				(newItem.discount_source === "free_item" || newItem.discount_source === "gwp") &&
 				Number(newItem.discount_amount) > 0;
-			if (usesExactPromoDiscount) {
+			if (usesExactPromoDiscount || isFnfLine(newItem)) {
+				// Exact server amount — an F&F capped line has an unrounded %.
 				discountType.value = "amount";
 				discountValue.value = newItem.discount_amount;
 			} else if (newItem.discount_percentage && newItem.discount_percentage > 0) {
@@ -1016,11 +1103,7 @@ async function handleUomChange(newUom) {
 			scaleRateForUomChange(localRate.value, oldConversion, newConversionFactor)
 		);
 		const scaledListRate = roundCurrency(
-			scaleRateForUomChange(
-				originalPriceListRate.value,
-				oldConversion,
-				newConversionFactor
-			)
+			scaleRateForUomChange(originalPriceListRate.value, oldConversion, newConversionFactor)
 		);
 
 		localRate.value = scaledRate;
@@ -1053,6 +1136,9 @@ async function handleUomChange(newUom) {
 
 async function handleWarehouseChange() {
 	if (!localItem.value || !localWarehouse.value) return;
+
+	// the rules that apply depend on the warehouse the line is sold from
+	checkItemPromotion(localItem.value.item_code, localQuantity.value);
 
 	isCheckingStock.value = true;
 	try {
@@ -1189,11 +1275,14 @@ function updateItem() {
 	// ========================================================================
 	// ITEM DISCOUNT VALIDATION — block manual discount when offer is applied
 	// ========================================================================
-	let discountPercentage =
-		discountType.value === "percentage" ? discountValue.value : 0;
+	let discountPercentage = discountType.value === "percentage" ? discountValue.value : 0;
 	let discountAmount = discountType.value === "amount" ? discountValue.value : 0;
 
-	if (hasPricingRules.value) {
+	if (isFnfItem.value) {
+		// Friends & Family: keep the program's discount; the server re-decides it.
+		discountPercentage = Number(localItem.value.discount_percentage) || 0;
+		discountAmount = Number(localItem.value.discount_amount) || 0;
+	} else if (hasPricingRules.value) {
 		// Keep promotional discount values; do not allow manual override
 		discountPercentage = Number(localItem.value.discount_percentage) || 0;
 		discountAmount = Number(localItem.value.discount_amount) || 0;
@@ -1207,9 +1296,7 @@ function updateItem() {
 				? Number(localItem.value.discount_percentage) || 0
 				: 0;
 		const initAmt =
-			discountType.value === "amount"
-				? Number(localItem.value.discount_amount) || 0
-				: 0;
+			discountType.value === "amount" ? Number(localItem.value.discount_amount) || 0 : 0;
 
 		if (attemptedPct !== initPct || attemptedAmt !== initAmt) {
 			showError(
@@ -1233,7 +1320,9 @@ function updateItem() {
 		discount_percentage: discountPercentage,
 		discount_amount: discountAmount,
 		discount_source:
-			(discountPercentage > 0 || discountAmount > 0) && !isItemLevelPromotion.value
+			(discountPercentage > 0 || discountAmount > 0) &&
+			!isItemLevelPromotion.value &&
+			!isFnfItem.value
 				? "manual_discount"
 				: localItem.value.discount_source || "",
 		is_already_discounted:
@@ -1244,9 +1333,7 @@ function updateItem() {
 		is_rate_manually_edited: isRateManuallyEdited ? 1 : 0,
 		original_rate: isRateManuallyEdited ? originalPriceListRate.value : null,
 		sales_person: selectedSp,
-		sales_person_name: selectedSp
-			? selectedSpMeta?.sales_person_name || selectedSp
-			: null,
+		sales_person_name: selectedSp ? selectedSpMeta?.sales_person_name || selectedSp : null,
 	};
 
 	// Update serial numbers if item has serials

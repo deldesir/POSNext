@@ -1,7 +1,7 @@
 # Copyright (c) 2026, BrainWise and contributors
 # For license information, please see license.txt
 
-"""Unit tests for POS invoice stock validation: aggregation keys and the block decision."""
+"""Unit tests of the till's stock rule (pos_next.api.stock_gate): aggregation keys and the block decision."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import inspect
 import unittest
 from unittest.mock import MagicMock, patch
 
-from pos_next.api import invoices
-from pos_next.api.invoices import _collect_stock_errors
+from pos_next.api import stock_gate
+from pos_next.api.stock_gate import collect_stock_errors
 
 
 def _row(item_code, warehouse, qty, batch_no="", **extra):
@@ -25,8 +25,8 @@ def _row(item_code, warehouse, qty, batch_no="", **extra):
 
 
 class TestCollectStockErrorsBatchKey(unittest.TestCase):
-	@patch("pos_next.api.invoices._get_item_negative_stock_allow_set", return_value=set())
-	@patch("pos_next.api.invoices._get_available_stock")
+	@patch("pos_next.api.stock_gate.get_item_negative_stock_allow_set", return_value=set())
+	@patch("pos_next.api.stock_gate.get_available_stock")
 	def test_does_not_oversell_by_checking_wrong_batch(self, mock_avail, _mock_allow):
 		"""Demand on BATCH-A must not be validated against BATCH-B stock.
 
@@ -40,7 +40,7 @@ class TestCollectStockErrorsBatchKey(unittest.TestCase):
 
 		mock_avail.side_effect = avail
 
-		errors = _collect_stock_errors(
+		errors = collect_stock_errors(
 			[
 				_row("SKU-1", "Stores - X", 5, "BATCH-A"),
 				_row("SKU-1", "Stores - X", 5, "BATCH-B"),
@@ -53,12 +53,12 @@ class TestCollectStockErrorsBatchKey(unittest.TestCase):
 		self.assertEqual(errors[0]["requested_qty"], 5.0)
 		self.assertEqual(errors[0]["available_qty"], 3.0)
 
-	@patch("pos_next.api.invoices._get_item_negative_stock_allow_set", return_value=set())
-	@patch("pos_next.api.invoices._get_available_stock")
+	@patch("pos_next.api.stock_gate.get_item_negative_stock_allow_set", return_value=set())
+	@patch("pos_next.api.stock_gate.get_available_stock")
 	def test_same_batch_paid_and_free_rows_are_summed(self, mock_avail, _mock_allow):
 		mock_avail.return_value = 3.0
 
-		errors = _collect_stock_errors(
+		errors = collect_stock_errors(
 			[
 				_row("SKU-1", "Stores - X", 2, "BATCH-A"),
 				_row("SKU-1", "Stores - X", 2, "BATCH-A", is_free_item=1),
@@ -70,12 +70,12 @@ class TestCollectStockErrorsBatchKey(unittest.TestCase):
 		self.assertEqual(errors[0]["requested_qty"], 4.0)
 		self.assertEqual(errors[0]["available_qty"], 3.0)
 
-	@patch("pos_next.api.invoices._get_item_negative_stock_allow_set", return_value=set())
-	@patch("pos_next.api.invoices._get_available_stock")
+	@patch("pos_next.api.stock_gate.get_item_negative_stock_allow_set", return_value=set())
+	@patch("pos_next.api.stock_gate.get_available_stock")
 	def test_non_batch_rows_still_aggregate_by_item_and_warehouse(self, mock_avail, _mock_allow):
 		mock_avail.return_value = 5.0
 
-		errors = _collect_stock_errors(
+		errors = collect_stock_errors(
 			[
 				_row("SKU-1", "Stores - X", 3),
 				_row("SKU-1", "Stores - X", 1, is_free_item=1),
@@ -85,7 +85,7 @@ class TestCollectStockErrorsBatchKey(unittest.TestCase):
 		self.assertEqual(errors, [])
 		mock_avail.assert_called_once()
 
-		errors_over = _collect_stock_errors(
+		errors_over = collect_stock_errors(
 			[
 				_row("SKU-1", "Stores - X", 4),
 				_row("SKU-1", "Stores - X", 2, is_free_item=1),
@@ -96,13 +96,54 @@ class TestCollectStockErrorsBatchKey(unittest.TestCase):
 		self.assertEqual(errors_over[0]["requested_qty"], 6.0)
 
 
+class TestItemLevelAllowance(unittest.TestCase):
+	"""An item that allows negative stock itself is never refused, whatever the till decided."""
+
+	@patch("pos_next.api.stock_gate.get_item_negative_stock_allow_set", return_value={"SKU-FREE"})
+	@patch("pos_next.api.stock_gate.get_available_stock", return_value=0)
+	def test_an_allowed_item_is_skipped_and_the_others_are_not(self, _mock_avail, _mock_allow):
+		errors = collect_stock_errors([_row("SKU-FREE", "WH", 5), _row("SKU-STRICT", "WH", 5)])
+		self.assertEqual([e["item_code"] for e in errors], ["SKU-STRICT"])
+
+
+class TestValidateStepsAsideForErpnext(unittest.TestCase):
+	"""With the company not allowing negative stock, ERPNext's own refusal decides: the hook does nothing."""
+
+	def setUp(self):
+		self.db = MagicMock()
+		patcher = patch.object(stock_gate.frappe, "db", self.db)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def _doc(self):
+		doc = MagicMock()
+		doc.doctype = "Sales Invoice"
+		doc.pos_profile = "Till"
+		doc.get = lambda key, default=None: {"pos_profile": "Till", "update_stock": 1, "is_return": 0, "items": [], "packed_items": []}.get(key, default)
+		return doc
+
+	@patch("pos_next.api.stock_gate.collect_stock_errors")
+	def test_company_off_asks_nothing_more(self, mock_collect):
+		self.db.get_single_value.return_value = 0
+		stock_gate.validate(self._doc())
+		mock_collect.assert_not_called()
+
+	@patch("pos_next.api.stock_gate.stock_rows", return_value=[])
+	@patch("pos_next.api.stock_gate.collect_stock_errors", return_value=[])
+	def test_company_on_and_till_not_opted_in_checks_the_rows(self, mock_collect, _rows):
+		self.db.get_single_value.return_value = 1
+		self.db.get_value.side_effect = lambda doctype, *a, **k: 0 if doctype == "POS Settings" else 1
+		stock_gate.validate(self._doc())
+		mock_collect.assert_called_once()
+
+
 class TestShouldBlock(unittest.TestCase):
 	"""The company decides in Stock Settings; a till can only opt in to that decision."""
 
 	def setUp(self):
 		# frappe.db is a site-bound proxy; outside a request it must be replaced whole
 		self.db = MagicMock()
-		patcher = patch.object(invoices.frappe, "db", self.db)
+		patcher = patch.object(stock_gate.frappe, "db", self.db)
 		patcher.start()
 		self.addCleanup(patcher.stop)
 
@@ -121,27 +162,27 @@ class TestShouldBlock(unittest.TestCase):
 
 	def test_company_off_blocks_even_when_the_till_opted_in(self):
 		self.given(company_allows=0, till_opted_in=1)
-		self.assertTrue(invoices._should_block("Till"))
+		self.assertTrue(stock_gate.should_block("Till"))
 
 	def test_company_on_and_till_opted_in_sells_past_zero(self):
 		self.given(company_allows=1, till_opted_in=1)
-		self.assertFalse(invoices._should_block("Till"))
+		self.assertFalse(stock_gate.should_block("Till"))
 
 	def test_company_on_but_till_not_opted_in_keeps_blocking(self):
 		self.given(company_allows=1, till_opted_in=0)
-		self.assertTrue(invoices._should_block("Till"))
+		self.assertTrue(stock_gate.should_block("Till"))
 
 	def test_cleared_legacy_profile_flag_lets_a_non_opted_till_through(self):
 		self.given(company_allows=1, till_opted_in=0, legacy_block=0)
-		self.assertFalse(invoices._should_block("Till"))
+		self.assertFalse(stock_gate.should_block("Till"))
 
 	def test_missing_legacy_profile_flag_blocks(self):
 		self.given(company_allows=1, till_opted_in=0, legacy_block=None)
-		self.assertTrue(invoices._should_block("Till"))
+		self.assertTrue(stock_gate.should_block("Till"))
 
 	def test_no_profile_blocks(self):
 		self.given(company_allows=1)
-		self.assertTrue(invoices._should_block(None))
+		self.assertTrue(stock_gate.should_block(None))
 
 
 class TestPOSSettingsNeverWritesStockSettings(unittest.TestCase):

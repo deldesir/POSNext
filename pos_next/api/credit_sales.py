@@ -593,7 +593,7 @@ def cancel_credit_journal_entries(invoice_name):
 			cancelled_count += 1
 		except Exception as e:
 			frappe.log_error(
-				f"Failed to cancel Journal Entry {journal_entry_name}: {str(e)}",
+				f"Failed to cancel Journal Entry {journal_entry_name}: {e!s}",
 				"Credit Sale JE Cancellation",
 			)
 
