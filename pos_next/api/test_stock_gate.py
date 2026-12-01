@@ -96,6 +96,16 @@ class TestCollectStockErrorsBatchKey(unittest.TestCase):
 		self.assertEqual(errors_over[0]["requested_qty"], 6.0)
 
 
+class TestItemLevelAllowance(unittest.TestCase):
+	"""An item that allows negative stock itself is never refused, whatever the till decided."""
+
+	@patch("pos_next.api.stock_gate.get_item_negative_stock_allow_set", return_value={"SKU-FREE"})
+	@patch("pos_next.api.stock_gate.get_available_stock", return_value=0)
+	def test_an_allowed_item_is_skipped_and_the_others_are_not(self, _mock_avail, _mock_allow):
+		errors = collect_stock_errors([_row("SKU-FREE", "WH", 5), _row("SKU-STRICT", "WH", 5)])
+		self.assertEqual([e["item_code"] for e in errors], ["SKU-STRICT"])
+
+
 class TestShouldBlock(unittest.TestCase):
 	"""The company decides in Stock Settings; a till can only opt in to that decision."""
 
