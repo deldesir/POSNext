@@ -109,6 +109,7 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 		return shiftStartAction(
 			{
 				hasShift: state.isOpen,
+				fromCache: Boolean(state._fromCache),
 				name: state.pos_opening_shift?.name,
 				periodStartDate: state.pos_opening_shift?.period_start_date,
 				serverNow: state._serverNow,

@@ -276,7 +276,12 @@ import { createResource } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import { useShift } from "../composables/useShift";
 import { useFormatters } from "../composables/useFormatters";
-import { shiftOpenedBeforeToday } from "../utils/shiftGuards";
+import { useToast } from "../composables/useToast";
+import { usePOSSyncStore } from "../stores/posSync";
+import {
+	canCloseShiftWithPendingExpenses,
+	shiftOpenedBeforeToday,
+} from "../utils/shiftGuards";
 import ShiftClosingDialog from "./ShiftClosingDialog.vue";
 import TranslatedHTML from "./common/TranslatedHTML.vue";
 
@@ -294,6 +299,7 @@ const open = computed({
 const { createOpeningShift, getOpeningDialogData, checkOpeningShift, resumedShiftName } =
 	useShift();
 const { formatDateTime } = useFormatters();
+const { showError } = useToast();
 
 const step = ref(1);
 const selectedProfile = ref(null);
@@ -436,6 +442,16 @@ function closeAndOpenNew() {
 		return;
 	}
 
+	// Same guard as the till's Close Shift button
+	if (!canCloseShiftWithPendingExpenses(usePOSSyncStore().pendingExpensesCount)) {
+		showError(
+			__(
+				"Sync or delete pending offline expenses before closing this shift. Unsynced cash expenses cannot be booked after the shift is closed.",
+			),
+		);
+		return;
+	}
+
 	restartProfileName.value = existingShift.value.pos_profile?.name || null;
 	showClosingDialog.value = true;
 }
@@ -453,7 +469,14 @@ async function handleExistingShiftClosed() {
 	step.value = 1;
 	openingBalances.value = {};
 
-	await checkOpeningShift.fetch();
+	// Another shift of the cashier is still open (an older one): show it
+	// rather than a new-shift form the server would refuse.
+	const stillOpen = await checkOpeningShift.fetch();
+	if (stillOpen) {
+		existingShift.value = stillOpen;
+		step.value = 3;
+		return;
+	}
 
 	if (!profilesResource.data || profilesResource.data.length === 0) {
 		await profilesResource.fetch();

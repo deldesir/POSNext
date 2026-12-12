@@ -66,9 +66,12 @@ export function shiftOpenedBeforeToday(
  * - "open": no open shift, the cashier opens one;
  * - "ask": the shift began on an earlier day, the cashier chooses between
  *   closing it and resuming it before any sale;
- * - "resume": the shift began today, or the cashier just chose to resume it.
+ * - "resume": the shift began today, the cashier just chose to resume it, or
+ *   the server did not answer: an offline start keeps the cached shift, since
+ *   closing or opening one needs the server.
  * @param {object} shift
  * @param {boolean} shift.hasShift
+ * @param {boolean} [shift.fromCache] - the shift came from the offline cache
  * @param {string} [shift.name] - the open shift's name
  * @param {string} [shift.periodStartDate]
  * @param {string} [shift.serverNow]
@@ -78,6 +81,7 @@ export function shiftOpenedBeforeToday(
  */
 export function shiftStartAction(shift, resumedShift = null) {
 	if (!shift?.hasShift) return "open"
+	if (shift.fromCache) return "resume"
 	if (resumedShift && resumedShift === shift.name) return "resume"
 	return shiftOpenedBeforeToday(
 		shift.periodStartDate,
@@ -86,4 +90,18 @@ export function shiftStartAction(shift, resumedShift = null) {
 	)
 		? "ask"
 		: "resume"
+}
+
+/**
+ * The till is set up on the open shift, so its sales go to that shift. A shift
+ * the screen holds but the till was not set up on (one from an earlier day
+ * waiting for the cashier's choice, or an older one back after a close) is
+ * not ready.
+ * @param {boolean} hasOpenShift
+ * @param {string|null} tillShift - the shift the till was set up on
+ * @param {string|null} openShift - the open shift the screen holds
+ * @returns {boolean}
+ */
+export function tillReadyFor(hasOpenShift, tillShift, openShift) {
+	return Boolean(hasOpenShift && tillShift && tillShift === openShift)
 }

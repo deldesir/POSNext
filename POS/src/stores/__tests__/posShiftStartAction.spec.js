@@ -54,6 +54,12 @@ describe("posShift startAction", () => {
 		expect(store.startAction()).toBe("ask")
 	})
 
+	it("keeps a cached shift from an earlier day when the server did not answer", () => {
+		openShift("2026-12-08 07:27:12", "2026-12-10 18:00:00")
+		shiftState.value = { ...shiftState.value, _fromCache: true }
+		expect(usePOSShiftStore().startAction()).toBe("resume")
+	})
+
 	it("opens a shift when none is open", () => {
 		shiftState.value = {
 			...shiftState.value,

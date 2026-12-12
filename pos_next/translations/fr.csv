@@ -45,3 +45,6 @@
 "A shift is still open","Une session est encore ouverte",""
 "Close it or resume it before making sales","Fermez-la ou reprenez-la avant de vendre",""
 "Review Shift","Voir la session",""
+"<strong>POS Profile:</strong> {0}","<strong>Profil PDV :</strong> {0}",""
+"<strong>Opened:</strong> {0}","<strong>Ouverte le :</strong> {0}",""
+"Sync or delete pending offline expenses before closing this shift. Unsynced cash expenses cannot be booked after the shift is closed.","Synchronisez ou supprimez les dépenses hors ligne en attente avant de fermer cette session. Les dépenses en espèces non synchronisées ne peuvent plus être enregistrées une fois la session fermée.",""

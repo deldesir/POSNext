@@ -17,7 +17,7 @@ export const shiftState = ref({
 /**
  * The shift the cashier chose to resume in the opening dialog. Read once by
  * the sale screen, so the choice made at login is not asked again there;
- * a reload asks again.
+ * forgotten once the till is set up and on sign-out, and a reload asks again.
  */
 export const resumedShiftName = ref(null);
 
@@ -84,6 +84,7 @@ export function useShift() {
 						_initialElapsedMs: data._initialElapsedMs || 0,
 						_receivedAt: data._receivedAt || Date.now(),
 						_serverNow: data.server_now || null,
+						_fromCache: true,
 					};
 				} catch (e) {
 					console.error("Error parsing cached shift data:", e);

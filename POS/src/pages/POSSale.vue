@@ -1098,6 +1098,7 @@ let _posInitPromise = null;
 import ShiftClosingDialog from "@/components/ShiftClosingDialog.vue";
 import { withSubpath } from "@/utils/subpath";
 import { resolveLocalUomPrice } from "@/utils/uomPrice";
+import { resumedShiftName } from "@/composables/useShift";
 import ShiftOpeningDialog from "@/components/ShiftOpeningDialog.vue";
 import ClearCacheOverlay from "@/components/common/ClearCacheOverlay.vue";
 import SessionLockScreen from "@/components/common/SessionLockScreen.vue";
@@ -1166,7 +1167,7 @@ import { usePOSSyncStore } from "@/stores/posSync";
 import { usePOSUIStore } from "@/stores/posUI";
 import { useBootstrapStore } from "@/stores/bootstrap";
 import { logger } from "@/utils/logger";
-import { canCloseShiftWithPendingExpenses } from "@/utils/shiftGuards";
+import { canCloseShiftWithPendingExpenses, tillReadyFor } from "@/utils/shiftGuards";
 import { shouldValidateItemStock } from "@/utils/stockValidator";
 
 // Initialize stores
@@ -1356,20 +1357,20 @@ const profileWarehouses = computed(() => {
 	return [];
 });
 
-const canAccessShiftActions = computed(() => shiftStore.hasOpenShift);
-
 /**
  * The till is set up on the open shift, so its sales go to that shift. A shift
  * found but not yet chosen (one from an earlier day, or an older one that came
- * back after a close) keeps the sale screen hidden until the cashier resumes
- * it or closes it.
+ * back after a close) keeps the sale screen and the shift's actions (returns,
+ * expenses, drafts) away until the cashier resumes it or closes it.
  */
-const tillReady = computed(
-	() =>
-		shiftStore.hasOpenShift &&
-		Boolean(cartStore.posOpeningShift) &&
-		cartStore.posOpeningShift === shiftStore.currentShift?.name,
+const tillReady = computed(() =>
+	tillReadyFor(
+		shiftStore.hasOpenShift,
+		cartStore.posOpeningShift,
+		shiftStore.currentShift?.name,
+	),
 );
+const canAccessShiftActions = computed(() => tillReady.value);
 const canRecordPosExpense = computed(
 	() => canAccessShiftActions.value && shiftStore.allowPosExpense,
 );
@@ -1571,8 +1572,9 @@ onMounted(async () => {
 		// singletons — their state survives component remounts.
 		// We include the shift name in the key so that a different user's shift
 		// (even on the same POS Profile) correctly triggers re-initialization.
+		// A sign-out from the lock screen clears the till's shift: set it up again.
 		const currentInitKey = `${shiftStore.profileName}::${shiftStore.currentShift?.name}`;
-		if (_initializedKey && _initializedKey === currentInitKey) {
+		if (_initializedKey && _initializedKey === currentInitKey && tillReady.value) {
 			log.debug("Skipping init — already initialized (remount)");
 			startActivityTracking();
 			updateLayoutBounds();
@@ -1612,7 +1614,15 @@ onMounted(async () => {
 
 		// No shift: open one. A shift from an earlier day: the cashier chooses
 		// between closing it and resuming it before any sale goes onto it.
-		if (shiftStore.startAction() !== "resume") {
+		const action = shiftStore.startAction();
+		if (action === "ask" && !offlineStore.isOffline) {
+			// Sales and expenses queued offline on that shift go up first, so a
+			// close counts them.
+			await offlineStore
+				.syncAllPending()
+				.catch((error) => log.error("Sync before the shift choice failed:", error));
+		}
+		if (action !== "resume") {
 			uiStore.showOpenShiftDialog = true;
 			return;
 		}
@@ -1974,6 +1984,8 @@ onUnmounted(() => {
 // Handlers
 async function handleShiftOpened() {
 	uiStore.showOpenShiftDialog = false;
+	// The cashier's Resume is used here; a later start asks again
+	resumedShiftName.value = null;
 	if (!shiftStore.currentProfile) return;
 
 	cartStore.posProfile = shiftStore.profileName;

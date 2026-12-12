@@ -8,6 +8,7 @@ import {
 	canCloseShiftWithPendingExpenses,
 	shiftOpenedBeforeToday,
 	shiftStartAction,
+	tillReadyFor,
 } from "@/utils/shiftGuards";
 
 describe("canCloseShiftWithPendingExpenses", () => {
@@ -88,9 +89,31 @@ describe("shiftStartAction", () => {
 		expect(shiftStartAction(earlierDayShift, "POSA-OS-26-0000170")).toBe("ask");
 	});
 
+	it("keeps the cached shift on an offline start", () => {
+		// closing or opening a shift needs the server
+		expect(shiftStartAction({ ...earlierDayShift, fromCache: true })).toBe("resume");
+	});
+
 	it("resumes a shift opened today", () => {
 		expect(
 			shiftStartAction({ ...earlierDayShift, periodStartDate: "2026-12-11 07:10:00" }),
 		).toBe("resume");
+	});
+});
+
+describe("tillReadyFor", () => {
+	it("is ready when the till was set up on the open shift", () => {
+		expect(tillReadyFor(true, "POSA-OS-26-0000174", "POSA-OS-26-0000174")).toBe(true);
+	});
+
+	it("is not ready for a shift the till was not set up on", () => {
+		// an earlier day's shift waiting for the cashier, or an older one back after a close
+		expect(tillReadyFor(true, null, "POSA-OS-26-0000171")).toBe(false);
+		expect(tillReadyFor(true, "POSA-OS-26-0000173", "POSA-OS-26-0000171")).toBe(false);
+	});
+
+	it("is not ready without an open shift", () => {
+		expect(tillReadyFor(false, "POSA-OS-26-0000174", "POSA-OS-26-0000174")).toBe(false);
+		expect(tillReadyFor(true, null, null)).toBe(false);
 	});
 });
