@@ -68,7 +68,7 @@ vi.mock("frappe-ui", async () => {
 					const answer = h.answers[options.url]
 					let data
 					try {
-						data = typeof answer === "function" ? answer() : answer
+						data = await (typeof answer === "function" ? answer() : answer)
 					} catch (error) {
 						options.onError?.(error)
 						throw error
@@ -323,6 +323,8 @@ describe("POSSale start with an open shift", () => {
 		)
 		h.standIn("usePOSSyncStore", { isOffline: false, totalPendingCount: 0 })
 		h.standIn("usePOSSettingsStore", { settings: {} })
+		// subscriptions hand back their own cleanup
+		h.standIn("useRealtimeStock", { onStockUpdate: () => () => {} })
 		h.standIn("useBootstrapStore", { data: {} })
 		resumedShiftName.value = null
 		shiftState.value = {
@@ -390,5 +392,28 @@ describe("POSSale start with an open shift", () => {
 		await mountSale()
 		expect(usePOSUIStore().showOpenShiftDialog).toBe(false)
 		expect(h.stores.usePOSCartStore.posOpeningShift).toBe("POSA-OS-26-0000171")
+	})
+
+	it("shows the loading state while it starts again in the same tab", async () => {
+		h.answers[CHECK] = shiftAnswer("POSA-OS-26-0000174", "2026-12-11 07:10:00")
+		const first = await mountSale()
+		first.unmount()
+		const ui = usePOSUIStore()
+		expect(ui.isLoading).toBe(false)
+		// a sign-out from the lock screen clears the till's shift
+		h.stores.usePOSCartStore.posOpeningShift = null
+		let answerCheck
+		h.answers[CHECK] = () =>
+			new Promise((resolve) => {
+				answerCheck = resolve
+			})
+		mount(POSSale, { global: { mocks: { __: globalThis.__ } } })
+		await flushPromises()
+		expect(ui.isLoading).toBe(true)
+		answerCheck(shiftAnswer("POSA-OS-26-0000174", "2026-12-11 07:10:00"))
+		await flushPromises()
+		await flushPromises()
+		expect(ui.isLoading).toBe(false)
+		expect(h.stores.usePOSCartStore.posOpeningShift).toBe("POSA-OS-26-0000174")
 	})
 })

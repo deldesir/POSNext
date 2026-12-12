@@ -83,6 +83,7 @@ vi.mock("@/components/ShiftClosingDialog.vue", () => ({
 }))
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ showError }) }))
 vi.mock("@/stores/posSync", () => ({ usePOSSyncStore: () => sync }))
+vi.mock("@/data/session", () => ({ sessionUser: () => "cashier@example.com" }))
 
 const { resumedShiftName, shiftState } = await import("@/composables/useShift")
 const { default: ShiftOpeningDialog } = await import(
@@ -195,21 +196,60 @@ describe("ShiftOpeningDialog with an open shift", () => {
 		expect(buttonLabels(wrapper)).toContain("Open Shift")
 	})
 
-	it("offers Resume on the till's own shift when the server is out of reach", async () => {
-		// the start read the shift from the server, then the link dropped
-		shiftState.value = {
-			...openShift("POSA-OS-26-0000174", "2026-12-11 07:10:00"),
-			isOpen: true,
-			_receivedAt: Date.now(),
-			_serverNow: SERVER_NOW,
-		}
+	const linkDropped = () => {
 		answers["pos_next.api.pos_profile.get_pos_profiles"] = new Error(
 			"Failed to fetch",
 		)
 		answers[CHECK] = new Error("Failed to fetch")
+	}
+	const tillHolds = (name, start, user, overrides = {}) => {
+		const held = openShift(name, start)
+		held.pos_opening_shift.user = user
+		shiftState.value = {
+			...held,
+			isOpen: true,
+			_receivedAt: Date.now(),
+			_serverNow: SERVER_NOW,
+			...overrides,
+		}
+	}
+
+	it("offers Resume on the till's own shift when the server is out of reach", async () => {
+		// the start read the shift from the server, then the link dropped
+		tillHolds(
+			"POSA-OS-26-0000174",
+			"2026-12-11 07:10:00",
+			"cashier@example.com",
+		)
+		linkDropped()
 		const wrapper = await mountDialog()
 		expect(wrapper.text()).toContain("Existing Shift Found")
+		expect(wrapper.text()).not.toContain("This shift began on an earlier day")
 		await click(wrapper, "Resume Shift")
+		expect(resumedShiftName.value).toBe("POSA-OS-26-0000174")
 		expect(wrapper.emitted("shift-opened")).toHaveLength(1)
+	})
+
+	it("does not offer another user's shift held by the till", async () => {
+		tillHolds("POSA-OS-26-0000133", "2026-12-11 07:10:00", "other@example.com")
+		linkDropped()
+		const wrapper = await mountDialog()
+		expect(wrapper.text()).not.toContain("Existing Shift Found")
+	})
+
+	it("counts the age of the till's answer in the shift's day", async () => {
+		// answered at 23:50, the link dropped, the cashier looks 20 minutes later
+		tillHolds(
+			"POSA-OS-26-0000171",
+			"2026-12-10 08:00:00",
+			"cashier@example.com",
+			{
+				_serverNow: "2026-12-10 23:50:00",
+				_receivedAt: Date.now() - 20 * 60 * 1000,
+			},
+		)
+		linkDropped()
+		const wrapper = await mountDialog()
+		expect(wrapper.text()).toContain("This shift began on an earlier day")
 	})
 })

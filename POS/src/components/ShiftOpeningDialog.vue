@@ -207,6 +207,7 @@
 								:theme="fromEarlierDay ? 'blue' : 'gray'"
 								@click="closeAndOpenNew"
 								:disabled="closingExistingShift || preparingClose"
+								:loading="preparingClose"
 							>
 								{{ __("Close & Open New") }}
 							</Button>
@@ -276,6 +277,7 @@ import { createResource } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import { useShift } from "../composables/useShift";
 import { useFormatters } from "../composables/useFormatters";
+import { sessionUser } from "../data/session";
 import { useToast } from "../composables/useToast";
 import { usePOSSyncStore } from "../stores/posSync";
 import {
@@ -404,6 +406,9 @@ async function initDialog() {
 function shiftHeldByTill() {
 	const state = shiftState.value;
 	if (!state.isOpen || !state.pos_opening_shift) return null;
+	// only the signed-in cashier's own shift
+	const owner = state.pos_opening_shift.user;
+	if (owner && owner !== sessionUser()) return null;
 	return {
 		pos_opening_shift: state.pos_opening_shift,
 		pos_profile: state.pos_profile,
@@ -465,23 +470,30 @@ function resumeShift() {
 }
 
 async function closeAndOpenNew() {
-	if (!existingShift.value?.pos_opening_shift?.name || preparingClose.value) {
+	const shiftName = existingShift.value?.pos_opening_shift?.name;
+	if (!shiftName || preparingClose.value) {
 		return;
 	}
 
-	// Sales and expenses queued offline go up first, so the close counts them;
-	// then the till's Close Shift guard on expenses still waiting applies.
+	// Sales and expenses queued offline are sent first; then the till's Close
+	// Shift guard on expenses still waiting applies.
 	const syncStore = usePOSSyncStore();
 	preparingClose.value = true;
 	try {
 		if (!syncStore.isOffline) {
 			await syncStore.syncAllPending();
 		}
-		await syncStore.updatePendingCount();
 	} catch (error) {
 		console.error("Sync before closing the shift failed:", error);
+	}
+	try {
+		await syncStore.updatePendingCount();
 	} finally {
 		preparingClose.value = false;
+	}
+	// The cashier resumed the shift or left the dialog meanwhile
+	if (!open.value || existingShift.value?.pos_opening_shift?.name !== shiftName) {
+		return;
 	}
 	if (!canCloseShiftWithPendingExpenses(syncStore.pendingExpensesCount)) {
 		showError(
