@@ -261,7 +261,7 @@
 
 			<!-- Main Content: Responsive Layout -->
 			<div
-				v-if="shiftStore.hasOpenShift"
+				v-if="tillReady"
 				class="flex-1 min-h-0 flex overflow-hidden relative"
 			>
 				<!-- Icon-Only Management Slider - Always Visible -->
@@ -515,10 +515,18 @@
 						</svg>
 					</div>
 					<h3 class="mt-4 text-lg font-medium text-gray-900">
-						{{ __("Welcome to POS Next") }}
+						{{
+							shiftStore.hasOpenShift
+								? __("A shift is still open")
+								: __("Welcome to POS Next")
+						}}
 					</h3>
 					<p class="mt-2 text-sm text-gray-500">
-						{{ __("Please open a shift to start making sales") }}
+						{{
+							shiftStore.hasOpenShift
+								? __("Close it or resume it before making sales")
+								: __("Please open a shift to start making sales")
+						}}
 					</p>
 					<Button
 						variant="solid"
@@ -526,7 +534,7 @@
 						@click="uiStore.showOpenShiftDialog = true"
 						class="mt-6"
 					>
-						{{ __("Open Shift") }}
+						{{ shiftStore.hasOpenShift ? __("Review Shift") : __("Open Shift") }}
 					</Button>
 				</div>
 			</div>
@@ -1349,6 +1357,19 @@ const profileWarehouses = computed(() => {
 });
 
 const canAccessShiftActions = computed(() => shiftStore.hasOpenShift);
+
+/**
+ * The till is set up on the open shift, so its sales go to that shift. A shift
+ * found but not yet chosen (one from an earlier day, or an older one that came
+ * back after a close) keeps the sale screen hidden until the cashier resumes
+ * it or closes it.
+ */
+const tillReady = computed(
+	() =>
+		shiftStore.hasOpenShift &&
+		Boolean(cartStore.posOpeningShift) &&
+		cartStore.posOpeningShift === shiftStore.currentShift?.name,
+);
 const canRecordPosExpense = computed(
 	() => canAccessShiftActions.value && shiftStore.allowPosExpense,
 );
@@ -1587,9 +1608,11 @@ onMounted(async () => {
 	}
 
 	async function initPOS() {
-		const hasShift = await shiftStore.checkShift();
+		await shiftStore.checkShift();
 
-		if (!hasShift) {
+		// No shift: open one. A shift from an earlier day: the cashier chooses
+		// between closing it and resuming it before any sale goes onto it.
+		if (shiftStore.startAction() !== "resume") {
 			uiStore.showOpenShiftDialog = true;
 			return;
 		}
@@ -1647,7 +1670,7 @@ onMounted(async () => {
 });
 
 watch(
-	() => shiftStore.hasOpenShift,
+	() => tillReady.value,
 	(value) => {
 		if (value && typeof window !== "undefined") {
 			updateLayoutBounds();

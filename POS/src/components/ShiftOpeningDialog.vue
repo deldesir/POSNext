@@ -182,17 +182,41 @@
 							</div>
 						</div>
 
+						<div
+							v-if="fromEarlierDay"
+							class="rounded-md border border-amber-200 bg-amber-50 p-3 mb-6 text-sm text-amber-800 text-start"
+						>
+							{{
+								__(
+									"This shift began on an earlier day. Close it and open a new one, unless the same shift is still running."
+								)
+							}}
+						</div>
+
 						<div class="flex gap-3 justify-center">
-							<Button variant="solid" theme="blue" @click="resumeShift">
+							<Button
+								v-if="!fromEarlierDay"
+								variant="solid"
+								theme="blue"
+								@click="resumeShift"
+							>
 								{{ __("Resume Shift") }}
 							</Button>
 							<Button
-								variant="subtle"
-								theme="gray"
+								:variant="fromEarlierDay ? 'solid' : 'subtle'"
+								:theme="fromEarlierDay ? 'blue' : 'gray'"
 								@click="closeAndOpenNew"
 								:disabled="closingExistingShift"
 							>
 								{{ __("Close & Open New") }}
+							</Button>
+							<Button
+								v-if="fromEarlierDay"
+								variant="subtle"
+								theme="gray"
+								@click="resumeShift"
+							>
+								{{ __("Resume Shift") }}
 							</Button>
 						</div>
 					</div>
@@ -252,6 +276,7 @@ import { createResource } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import { useShift } from "../composables/useShift";
 import { useFormatters } from "../composables/useFormatters";
+import { shiftOpenedBeforeToday } from "../utils/shiftGuards";
 import ShiftClosingDialog from "./ShiftClosingDialog.vue";
 import TranslatedHTML from "./common/TranslatedHTML.vue";
 
@@ -266,7 +291,8 @@ const open = computed({
 	set: (value) => emit("update:modelValue", value),
 });
 
-const { createOpeningShift, getOpeningDialogData, checkOpeningShift } = useShift();
+const { createOpeningShift, getOpeningDialogData, checkOpeningShift, resumedShiftName } =
+	useShift();
 const { formatDateTime } = useFormatters();
 
 const step = ref(1);
@@ -291,6 +317,14 @@ const dialogDataResource = createResource({
 
 // Create shift resource
 const createShiftResource = createOpeningShift;
+
+// The open shift began on an earlier day: closing it comes first
+const fromEarlierDay = computed(() =>
+	shiftOpenedBeforeToday(
+		existingShift.value?.pos_opening_shift?.period_start_date,
+		existingShift.value?.server_now,
+	),
+);
 
 // Computed payment methods for selected profile
 const paymentMethods = computed(() => {
@@ -391,6 +425,8 @@ async function openShift() {
 }
 
 function resumeShift() {
+	// The sale screen reads this once, so the cashier is not asked again there
+	resumedShiftName.value = existingShift.value?.pos_opening_shift?.name || null;
 	emit("shift-opened");
 	closeDialog("resumed");
 }

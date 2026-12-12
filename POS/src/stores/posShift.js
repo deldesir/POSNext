@@ -1,5 +1,6 @@
-import { useShift, shiftState } from "@/composables/useShift";
+import { resumedShiftName, shiftState, useShift } from "@/composables/useShift";
 import { DEFAULT_CURRENCY, formatTime } from "@/utils/currency";
+import { shiftStartAction } from "@/utils/shiftGuards";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
@@ -96,6 +97,27 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 		return hasOpenShift.value;
 	}
 
+	/**
+	 * What the till does with the shift `checkShift` found: "open", "ask" or
+	 * "resume" (see shiftStartAction). A Resume chosen in the opening dialog
+	 * just before counts once.
+	 */
+	function startAction() {
+		const state = shiftState.value;
+		const resumed = resumedShiftName.value;
+		resumedShiftName.value = null;
+		return shiftStartAction(
+			{
+				hasShift: state.isOpen,
+				name: state.pos_opening_shift?.name,
+				periodStartDate: state.pos_opening_shift?.period_start_date,
+				serverNow: state._serverNow,
+				elapsedMs: state._receivedAt ? Date.now() - state._receivedAt : 0,
+			},
+			resumed,
+		);
+	}
+
 	return {
 		// State
 		currentProfile,
@@ -124,6 +146,7 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 		updateCurrentTime,
 		startTimers,
 		checkShift,
+		startAction,
 		checkOpeningShift,
 	};
 });
