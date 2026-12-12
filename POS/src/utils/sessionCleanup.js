@@ -3,7 +3,7 @@ import { clearAllOfflineReceiptPayloads } from "@/utils/offline/offlineReceiptCa
 import { usePOSCartStore } from "@/stores/posCart";
 import { usePOSUIStore } from "@/stores/posUI";
 import { useSessionLock } from "@/composables/useSessionLock";
-import { shiftState } from "@/composables/useShift";
+import { resumedShiftName, shiftState } from "@/composables/useShift";
 
 // All user-specific localStorage keys that must be cleared on logout.
 // Device-level settings (pos_qz_printer_name, pos_stock_sync_settings,
@@ -60,6 +60,7 @@ export async function cleanupUserSession() {
 		_initialElapsedMs: 0,
 		_receivedAt: 0,
 	};
+	resumedShiftName.value = null;
 
 	// 4. Clear draft invoices from IndexedDB
 	try {

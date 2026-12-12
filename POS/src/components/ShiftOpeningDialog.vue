@@ -182,17 +182,42 @@
 							</div>
 						</div>
 
+						<div
+							v-if="fromEarlierDay"
+							class="rounded-md border border-amber-200 bg-amber-50 p-3 mb-6 text-sm text-amber-800 text-start"
+						>
+							{{
+								__(
+									"This shift began on an earlier day. Close it and open a new one, unless the same shift is still running."
+								)
+							}}
+						</div>
+
 						<div class="flex gap-3 justify-center">
-							<Button variant="solid" theme="blue" @click="resumeShift">
+							<Button
+								v-if="!fromEarlierDay"
+								variant="solid"
+								theme="blue"
+								@click="resumeShift"
+							>
 								{{ __("Resume Shift") }}
 							</Button>
 							<Button
-								variant="subtle"
-								theme="gray"
+								:variant="fromEarlierDay ? 'solid' : 'subtle'"
+								:theme="fromEarlierDay ? 'blue' : 'gray'"
 								@click="closeAndOpenNew"
-								:disabled="closingExistingShift"
+								:disabled="closingExistingShift || preparingClose"
+								:loading="preparingClose"
 							>
 								{{ __("Close & Open New") }}
+							</Button>
+							<Button
+								v-if="fromEarlierDay"
+								variant="subtle"
+								theme="gray"
+								@click="resumeShift"
+							>
+								{{ __("Resume Shift") }}
 							</Button>
 						</div>
 					</div>
@@ -252,6 +277,13 @@ import { createResource } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import { useShift } from "../composables/useShift";
 import { useFormatters } from "../composables/useFormatters";
+import { sessionUser } from "../data/session";
+import { useToast } from "../composables/useToast";
+import { usePOSSyncStore } from "../stores/posSync";
+import {
+	canCloseShiftWithPendingExpenses,
+	shiftOpenedBeforeToday,
+} from "../utils/shiftGuards";
 import ShiftClosingDialog from "./ShiftClosingDialog.vue";
 import TranslatedHTML from "./common/TranslatedHTML.vue";
 
@@ -266,8 +298,15 @@ const open = computed({
 	set: (value) => emit("update:modelValue", value),
 });
 
-const { createOpeningShift, getOpeningDialogData, checkOpeningShift } = useShift();
+const {
+	createOpeningShift,
+	getOpeningDialogData,
+	checkOpeningShift,
+	resumedShiftName,
+	shiftState,
+} = useShift();
 const { formatDateTime } = useFormatters();
+const { showError } = useToast();
 
 const step = ref(1);
 const selectedProfile = ref(null);
@@ -275,6 +314,7 @@ const openingBalances = ref({});
 const existingShift = ref(null);
 const showClosingDialog = ref(false);
 const closingExistingShift = ref(false);
+const preparingClose = ref(false);
 const restartProfileName = ref(null);
 
 // Get POS Profiles
@@ -291,6 +331,16 @@ const dialogDataResource = createResource({
 
 // Create shift resource
 const createShiftResource = createOpeningShift;
+
+// The open shift began on an earlier day: closing it comes first
+const fromEarlierDay = computed(() =>
+	shiftOpenedBeforeToday(
+		existingShift.value?.pos_opening_shift?.period_start_date,
+		existingShift.value?.server_now,
+		// only a cached answer carries its age
+		existingShift.value?.received_at ? Date.now() - existingShift.value.received_at : 0,
+	),
+);
 
 // Computed payment methods for selected profile
 const paymentMethods = computed(() => {
@@ -333,17 +383,39 @@ async function initDialog() {
 	try {
 		// Await profile fetch to ensure data is loaded before proceeding
 		await profilesResource.fetch();
-
-		// Check if user already has an open shift
-		const checkResult = await checkOpeningShift.fetch();
-		if (checkResult) {
-			existingShift.value = checkResult;
-			step.value = 3;
-		}
 	} catch (error) {
 		console.error("Error initializing shift dialog:", error);
 		// Error will be displayed via profilesResource.error in the UI
 	}
+
+	// Check if user already has an open shift
+	let checkResult = null;
+	try {
+		checkResult = await checkOpeningShift.fetch();
+	} catch (error) {
+		// Server out of reach: the shift the till holds (from the offline
+		// cache) can still be resumed
+		checkResult = shiftHeldByTill();
+	}
+	if (checkResult) {
+		existingShift.value = checkResult;
+		step.value = 3;
+	}
+}
+
+function shiftHeldByTill() {
+	const state = shiftState.value;
+	if (!state.isOpen || !state.pos_opening_shift) return null;
+	// only the signed-in cashier's own shift
+	const owner = state.pos_opening_shift.user;
+	if (owner && owner !== sessionUser()) return null;
+	return {
+		pos_opening_shift: state.pos_opening_shift,
+		pos_profile: state.pos_profile,
+		company: state.company,
+		server_now: state._serverNow,
+		received_at: state._receivedAt,
+	};
 }
 
 function resetDialog() {
@@ -391,12 +463,44 @@ async function openShift() {
 }
 
 function resumeShift() {
+	// The sale screen reads this once, so the cashier is not asked again there
+	resumedShiftName.value = existingShift.value?.pos_opening_shift?.name || null;
 	emit("shift-opened");
 	closeDialog("resumed");
 }
 
-function closeAndOpenNew() {
-	if (!existingShift.value?.pos_opening_shift?.name) {
+async function closeAndOpenNew() {
+	const shiftName = existingShift.value?.pos_opening_shift?.name;
+	if (!shiftName || preparingClose.value) {
+		return;
+	}
+
+	// Sales and expenses queued offline are sent first; then the till's Close
+	// Shift guard on expenses still waiting applies.
+	const syncStore = usePOSSyncStore();
+	preparingClose.value = true;
+	try {
+		if (!syncStore.isOffline) {
+			await syncStore.syncAllPending();
+		}
+	} catch (error) {
+		console.error("Sync before closing the shift failed:", error);
+	}
+	try {
+		await syncStore.updatePendingCount();
+	} finally {
+		preparingClose.value = false;
+	}
+	// The cashier resumed the shift or left the dialog meanwhile
+	if (!open.value || existingShift.value?.pos_opening_shift?.name !== shiftName) {
+		return;
+	}
+	if (!canCloseShiftWithPendingExpenses(syncStore.pendingExpensesCount)) {
+		showError(
+			__(
+				"Sync or delete pending offline expenses before closing this shift. Unsynced cash expenses cannot be booked after the shift is closed.",
+			),
+		);
 		return;
 	}
 
@@ -417,7 +521,14 @@ async function handleExistingShiftClosed() {
 	step.value = 1;
 	openingBalances.value = {};
 
-	await checkOpeningShift.fetch();
+	// Another shift of the cashier is still open (an older one): show it
+	// rather than a new-shift form the server would refuse.
+	const stillOpen = await checkOpeningShift.fetch();
+	if (stillOpen) {
+		existingShift.value = stillOpen;
+		step.value = 3;
+		return;
+	}
 
 	if (!profilesResource.data || profilesResource.data.length === 0) {
 		await profilesResource.fetch();
