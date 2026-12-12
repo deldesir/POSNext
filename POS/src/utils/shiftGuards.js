@@ -41,7 +41,7 @@ function serverFieldsAsUtc(value) {
  *
  * Both dates are read in the server's time zone: the opening time and the
  * server's clock at the moment it answered, moved on by the time since then
- * (`elapsedMs`), so a till started offline from its cached answer counts the
+ * (`elapsedMs`), so an answer read back from the offline cache counts the
  * days too. When either date is missing or unreadable the answer is false.
  * @param {string} periodStartDate - the shift's period_start_date
  * @param {string} serverNow - the server's clock when it answered

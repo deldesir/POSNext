@@ -1594,6 +1594,9 @@ onMounted(async () => {
 			return;
 		}
 
+		// Spinner while the till starts: a later mount (sign-in again in the
+		// same tab) finds the flag already off
+		uiStore.setLoading(true);
 		_posInitPromise = initPOS();
 		await _posInitPromise;
 		_posInitPromise = null;
@@ -1614,15 +1617,7 @@ onMounted(async () => {
 
 		// No shift: open one. A shift from an earlier day: the cashier chooses
 		// between closing it and resuming it before any sale goes onto it.
-		const action = shiftStore.startAction();
-		if (action === "ask" && !offlineStore.isOffline) {
-			// Sales and expenses queued offline on that shift go up first, so a
-			// close counts them.
-			await offlineStore
-				.syncAllPending()
-				.catch((error) => log.error("Sync before the shift choice failed:", error));
-		}
-		if (action !== "resume") {
+		if (shiftStore.startAction() !== "resume") {
 			uiStore.showOpenShiftDialog = true;
 			return;
 		}
@@ -1983,9 +1978,16 @@ onUnmounted(() => {
 
 // Handlers
 async function handleShiftOpened() {
+	try {
+		await setUpOpenedShift();
+	} finally {
+		// The cashier's Resume is used once the till is set up; a later start asks again
+		resumedShiftName.value = null;
+	}
+}
+
+async function setUpOpenedShift() {
 	uiStore.showOpenShiftDialog = false;
-	// The cashier's Resume is used here; a later start asks again
-	resumedShiftName.value = null;
 	if (!shiftStore.currentProfile) return;
 
 	cartStore.posProfile = shiftStore.profileName;

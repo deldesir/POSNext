@@ -1,7 +1,8 @@
 /**
  * The opening dialog puts closing first for a shift from an earlier day, keeps
- * the cashier's Resume for the sale screen, and shows an older open shift that
- * comes back after a close.
+ * the cashier's Resume for the sale screen, shows an older open shift that
+ * comes back after a close, and still offers Resume when the server is out of
+ * reach.
  * @vitest-environment jsdom
  */
 import { flushPromises, mount } from "@vue/test-utils"
@@ -14,7 +15,14 @@ const { answers, showError, sync } = vi.hoisted(() => {
 	return {
 		answers: {},
 		showError: vi.fn(),
-		sync: { pendingExpensesCount: 0 },
+		// nothing queued offline (the close path is covered with the real store
+		// in ShiftOpeningDialogClose.spec.js)
+		sync: {
+			isOffline: false,
+			pendingExpensesCount: 0,
+			syncAllPending: async () => ({ success: 0 }),
+			updatePendingCount: async () => {},
+		},
 	}
 })
 
@@ -52,6 +60,7 @@ vi.mock("frappe-ui", async () => {
 				async fetch() {
 					const answer = answers[options.url]
 					const data = typeof answer === "function" ? answer() : answer
+					if (data instanceof Error) throw data
 					resource.data = data
 					options.onSuccess?.(data)
 					return data
@@ -75,7 +84,7 @@ vi.mock("@/components/ShiftClosingDialog.vue", () => ({
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ showError }) }))
 vi.mock("@/stores/posSync", () => ({ usePOSSyncStore: () => sync }))
 
-const { resumedShiftName } = await import("@/composables/useShift")
+const { resumedShiftName, shiftState } = await import("@/composables/useShift")
 const { default: ShiftOpeningDialog } = await import(
 	"../ShiftOpeningDialog.vue"
 )
@@ -109,7 +118,11 @@ describe("ShiftOpeningDialog with an open shift", () => {
 		setActivePinia(createPinia())
 		resumedShiftName.value = null
 		showError.mockClear()
-		sync.pendingExpensesCount = 0
+		shiftState.value = {
+			...shiftState.value,
+			isOpen: false,
+			pos_opening_shift: null,
+		}
 		localStorage.clear()
 		answers["pos_next.api.pos_profile.get_pos_profiles"] = [
 			{ name: "Till A", company: "Shop", currency: "HTG" },
@@ -182,14 +195,21 @@ describe("ShiftOpeningDialog with an open shift", () => {
 		expect(buttonLabels(wrapper)).toContain("Open Shift")
 	})
 
-	it("does not start a close while offline expenses wait to sync", async () => {
-		answers[CHECK] = openShift("POSA-OS-26-0000171", "2026-12-08 07:27:12")
-		sync.pendingExpensesCount = 2
+	it("offers Resume on the till's own shift when the server is out of reach", async () => {
+		// the start read the shift from the server, then the link dropped
+		shiftState.value = {
+			...openShift("POSA-OS-26-0000174", "2026-12-11 07:10:00"),
+			isOpen: true,
+			_receivedAt: Date.now(),
+			_serverNow: SERVER_NOW,
+		}
+		answers["pos_next.api.pos_profile.get_pos_profiles"] = new Error(
+			"Failed to fetch",
+		)
+		answers[CHECK] = new Error("Failed to fetch")
 		const wrapper = await mountDialog()
-		await click(wrapper, "Close & Open New")
-		expect(showError).toHaveBeenCalledTimes(1)
-		expect(
-			wrapper.findComponent({ name: "ShiftClosingDialog" }).props("modelValue"),
-		).toBe(false)
+		expect(wrapper.text()).toContain("Existing Shift Found")
+		await click(wrapper, "Resume Shift")
+		expect(wrapper.emitted("shift-opened")).toHaveLength(1)
 	})
 })
