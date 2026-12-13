@@ -39,21 +39,31 @@ const NUMBER_FORMAT_MARKS = new Map([
 
 const PRECISION_KEY = "pos_next_precision";
 
+/** The site's number format once the till knows it, else null */
+let siteNumberFormat = null;
+
 /**
- * The site's number format once the till knows it, else null. A ref, so the
- * amounts already on screen are drawn again when the bootstrap brings it.
+ * Counts the settings the till has applied. The formatters read it, so the
+ * amounts already on screen are drawn again when the bootstrap brings others.
  */
-const siteNumberFormat = ref(null);
+const settingsRevision = ref(0);
+
+/** A count of decimals the formatters can use, else the fallback */
+function decimals(value, fallback) {
+	return Number.isInteger(value) && value >= 0 && value <= 9 ? value : fallback;
+}
 
 function applyPrecision(data) {
+	const format = typeof data.number_format === "string" ? data.number_format : null;
 	settings = {
-		currency: data.currency ?? 2,
-		float: data.float ?? 3,
+		currency: decimals(data.currency, 2),
+		float: decimals(data.float, 3),
 		rounding_method: data.rounding_method || "Banker's Rounding",
-		number_format: data.number_format || "#,###.##",
+		number_format: format || "#,###.##",
 	};
-	siteNumberFormat.value = data.number_format || null;
+	siteNumberFormat = format;
 	_formatterCache.clear();
+	settingsRevision.value++;
 }
 
 /** Initialize settings from bootstrap data, and keep them for a start without the server */
@@ -70,8 +80,7 @@ export function initPrecision(data) {
 /** The settings the server gave last, so a till started offline prints the same way */
 function rememberedPrecision() {
 	try {
-		const stored = JSON.parse(globalThis.localStorage?.getItem(PRECISION_KEY) || "null");
-		return stored && typeof stored === "object" ? stored : null;
+		return JSON.parse(globalThis.localStorage?.getItem(PRECISION_KEY) || "null");
 	} catch {
 		return null;
 	}
@@ -164,7 +173,8 @@ if (remembered) applyPrecision(remembered);
  * the desk and the receipts print the same marks; otherwise the language's.
  */
 function getFormatter(minDigits, locale = DEFAULT_LOCALE, maxDigits = minDigits) {
-	const format = siteNumberFormat.value;
+	settingsRevision.value; // read, so a render that formats follows the settings
+	const format = siteNumberFormat;
 	const marks = NUMBER_FORMAT_MARKS.get(format);
 	const key = `${marks ? `${format}|` : ""}${locale}:${minDigits}:${maxDigits}`;
 	if (!_formatterCache.has(key)) {
@@ -221,9 +231,9 @@ export function formatCurrency(value, currency = DEFAULT_CURRENCY, locale = DEFA
 	const number = getFormatter(settings.currency, locale).format(abs);
 	if (isArabic(locale)) {
 		// LTR isolate keeps the minus sign left of the digits in RTL text, and
-		// keeps in order the digits a site format groups with ' or a space
+		// keeps in order the digits a site format groups with ' or with ", "
 		const amount = value < 0 ? `-${number}` : number;
-		const isolate = value < 0 || /[^\d.,\u00A0]/.test(number);
+		const isolate = value < 0 || !/^\d+(?:[.,\u00A0]\d+)*$/.test(number);
 		return `${isolate ? `\u2066${amount}\u2069` : amount} ${getSymbol(currency, locale)}`;
 	}
 	const formatted = `${getSymbol(currency, locale)} ${number}`;

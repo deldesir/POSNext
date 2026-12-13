@@ -68,7 +68,7 @@ describe("signing in on the till's own page", () => {
 			},
 		})
 
-	it("loads the site's settings afresh, once the request token is set", async () => {
+	it("loads the site's settings once the request token is set", async () => {
 		const wrapper = page()
 		await flushPromises()
 		expect(h.applyBootstrapSettings).not.toHaveBeenCalled()
@@ -76,13 +76,12 @@ describe("signing in on the till's own page", () => {
 		h.session.user = "cashier@example.com"
 		await flushPromises()
 		expect(h.applyBootstrapSettings).toHaveBeenCalledTimes(1)
-		expect(h.applyBootstrapSettings).toHaveBeenCalledWith({ reload: true })
 		expect(h.order).toEqual(["csrf", "settings"])
 		wrapper.unmount()
 	})
 
-	it("still opens the shift dialog when the settings cannot be loaded", async () => {
-		h.applyBootstrapSettings.mockRejectedValueOnce(new Error("offline"))
+	it("opens the shift dialog without waiting for the settings", async () => {
+		h.applyBootstrapSettings.mockReturnValueOnce(new Promise(() => {}))
 		const wrapper = page()
 		await flushPromises()
 		h.session.user = "cashier@example.com"

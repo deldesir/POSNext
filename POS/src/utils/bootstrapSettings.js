@@ -6,28 +6,32 @@
  * own page, so both starts print amounts the same way.
  */
 import { useBootstrapStore } from "@/stores/bootstrap"
+import { logger } from "@/utils/logger"
 import { initPrecision } from "./currency"
 import { configureReceipt, rememberProfilePrintSettings } from "./printInvoice"
 
+const log = logger.create("BootstrapSettings")
+
 /**
  * Load the bootstrap data if it is not loaded yet and apply its settings.
- * @param {{reload?: boolean}} [options] reload: ask the server again, for a
- *   sign-in that follows another user's session in the same page
+ * Never rejects: a start without the server keeps the settings of the last one.
  * @returns {Promise<ReturnType<typeof useBootstrapStore>>} the bootstrap store
  */
-export async function applyBootstrapSettings({ reload = false } = {}) {
+export async function applyBootstrapSettings() {
 	const bootstrapStore = useBootstrapStore()
-	if (reload) bootstrapStore.reset()
-	await bootstrapStore.loadInitialData()
+	try {
+		await bootstrapStore.loadInitialData()
 
-	// A call that failed (offline start) keeps the settings of the last online one
-	if (bootstrapStore.hasBootstrapData()) {
-		initPrecision(bootstrapStore.getPreloadedPrecision())
+		// A call that failed keeps the settings of the last online start
+		if (bootstrapStore.hasBootstrapData()) {
+			initPrecision(bootstrapStore.getPreloadedPrecision())
+		}
+
+		// Receipt options (UOM after quantity) and the profile's print format
+		configureReceipt(bootstrapStore.getPreloadedPrintSettings())
+		rememberProfilePrintSettings(bootstrapStore.getPreloadedPOSProfile())
+	} catch (error) {
+		log.debug("Bootstrap settings not applied", error)
 	}
-
-	// Receipt options (UOM after quantity) and the profile's print format
-	configureReceipt(bootstrapStore.getPreloadedPrintSettings())
-	rememberProfilePrintSettings(bootstrapStore.getPreloadedPOSProfile())
-
 	return bootstrapStore
 }

@@ -94,6 +94,10 @@ describe("the site's number format", () => {
 		expect(formatCurrency(1234567.5, "EGP")).toBe(
 			"\u20661'234'567.50\u2069 ج.م",
 		)
+		site("#, ###.##")
+		expect(formatCurrency(1234567.5, "EGP")).toBe(
+			"\u20661,\u00a0234,\u00a0567.50\u2069 ج.م",
+		)
 		site("# ###,##")
 		expect(formatCurrency(1234567.5, "EGP")).toBe("1\u00a0234\u00a0567,50 ج.م")
 	})
@@ -106,21 +110,68 @@ describe("the site's number format", () => {
 		site("#,###.##")
 		await nextTick()
 		expect(shown.text()).toBe("1,234.50")
+		// a precision that changes alone is drawn again too
+		initPrecision({ currency: 0, float: 3, number_format: "#,###.##" })
+		await nextTick()
+		expect(shown.text()).toBe("1,235")
 		shown.unmount()
 	})
 
-	it("starts with the format the server gave last", async () => {
-		site("# ###,##")
+	it("starts with the settings the server gave last", async () => {
+		initPrecision({
+			currency: 3,
+			float: 2,
+			rounding_method: "Commercial Rounding",
+			number_format: "# ###,##",
+		})
 		vi.resetModules()
 		const again = await import("../currency")
-		expect(again.formatCurrencyNumber(1234.5)).toBe("1\u00a0234,50")
-		expect(again.getPrecision().number_format).toBe("# ###,##")
+		expect(again.formatCurrencyNumber(1234.5)).toBe("1\u00a0234,500")
+		expect(again.getPrecision()).toEqual({
+			currency: 3,
+			float: 2,
+			rounding_method: "Commercial Rounding",
+			number_format: "# ###,##",
+		})
+	})
 
-		localStorage.clear()
-		vi.resetModules()
-		const fresh = await import("../currency")
-		fresh.setLocale("pt-br")
-		expect(fresh.formatCurrencyNumber(1234.5)).toBe("1.234,50")
+	it("starts with the language's marks when nothing usable is stored", async () => {
+		const stored = [
+			null,
+			"not json",
+			'"#,###.##"',
+			'["#,###.##"]',
+			'{"currency":"abc","float":-1,"number_format":5}',
+			'{"currency":101}',
+		]
+		for (const value of stored) {
+			localStorage.clear()
+			if (value !== null) localStorage.setItem("pos_next_precision", value)
+			vi.resetModules()
+			const fresh = await import("../currency")
+			fresh.setLocale("pt-br")
+			expect(fresh.formatCurrencyNumber(1234.5)).toBe("1.234,50")
+			expect(fresh.getPrecision()).toMatchObject({
+				currency: 2,
+				float: 3,
+				number_format: "#,###.##",
+			})
+			expect(fresh.roundCurrency(1.005)).not.toBeNaN()
+		}
+	})
+
+	it("applies the settings when they cannot be stored", () => {
+		const full = vi
+			.spyOn(Storage.prototype, "setItem")
+			.mockImplementation(() => {
+				throw new Error("storage full")
+			})
+		try {
+			site("# ###,##")
+			expect(formatCurrencyNumber(1234.5)).toBe("1\u00a0234,50")
+		} finally {
+			full.mockRestore()
+		}
 	})
 
 	it("puts the currency and the minus sign around the site's digits", () => {

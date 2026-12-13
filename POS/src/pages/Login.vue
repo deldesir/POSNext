@@ -198,9 +198,7 @@ watch(
 
 			// The site's settings (number format, precision, receipt options), as a
 			// page load gets them. Not awaited: amounts follow when they arrive.
-			applyBootstrapSettings({ reload: true }).catch((error) => {
-				log.debug("Bootstrap settings not loaded after login", error);
-			});
+			applyBootstrapSettings();
 
 			// Cache password hash for offline session unlock
 			await cachePasswordHashFromLogin(loginForm.password);
