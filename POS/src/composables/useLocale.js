@@ -5,6 +5,7 @@ import { offlineState } from "../utils/offline/offlineState";
 import { logger } from "../utils/logger";
 import { useBootstrapStore } from "../stores/bootstrap";
 import { setLocale } from "../utils/currency";
+import { session } from "../data/session";
 
 const log = logger.create("Locale");
 
@@ -15,8 +16,8 @@ const allowedLocales = ref(null); // null = not fetched yet, array = fetched fro
 const PREFARED_LANGUAGE_KEY = "pos_next_language";
 const ALLOWED_LOCALES_KEY = "pos_next_allowed_locales";
 
-/** Track if initial language fetch from server has been attempted */
-let serverLanguageFetched = false;
+/** The user whose language the server was last asked for, so each sign-in asks once */
+let languageFetchedFor = null;
 
 // Get flag URL from flagcdn.com
 function getFlagUrl(countryCode) {
@@ -102,13 +103,14 @@ function getCachedAllowedLocales() {
 /**
  * Fetch user's language preference from the server
  * Checks bootstrap store first for preloaded data to avoid redundant API call
+ * @param {boolean} usePreloaded - False when the bootstrap may belong to an earlier user
  * @returns {Promise<string|null>} Language code or null if fetch fails
  */
-async function fetchLanguageFromServer() {
+async function fetchLanguageFromServer(usePreloaded = true) {
 	// OPTIMIZATION: Check if bootstrap has preloaded the locale
 	try {
 		const bootstrapStore = useBootstrapStore();
-		const preloadedLocale = bootstrapStore.getPreloadedLocale();
+		const preloadedLocale = usePreloaded && bootstrapStore.getPreloadedLocale();
 		if (preloadedLocale && SUPPORTED_LOCALES[preloadedLocale]) {
 			log.info(`Using preloaded language from bootstrap: ${preloadedLocale}`);
 			return preloadedLocale;
@@ -191,6 +193,7 @@ export function useLocale() {
 		}
 
 		const config = SUPPORTED_LOCALES[newLocale];
+		const previousLocale = currentLocale.value;
 
 		// Update reactive refs
 		currentLocale.value = newLocale;
@@ -218,13 +221,31 @@ export function useLocale() {
 			});
 		} catch (error) {
 			console.error("Failed to save language preference to Frappe:", error);
+			// An answer from the server means the user's language did not change:
+			// go back to it, and to the languages the server allows
+			if (error?.exc_type || error?.status) {
+				applyLocale(previousLocale);
+				localStorage.setItem(PREFARED_LANGUAGE_KEY, previousLocale);
+				const serverAllowed = await fetchAllowedLocalesFromServer();
+				if (serverAllowed) {
+					allowedLocales.value = serverAllowed;
+				}
+				return;
+			}
 		}
 
-		// Fetch new translations dynamically (no page reload needed)
-		// The API returns translations based on the user's current Frappe language setting
+		await loadTranslations(newLocale);
+	}
+
+	/**
+	 * Fetch translations dynamically (no page reload needed)
+	 * The API returns translations based on the user's current Frappe language setting
+	 * @param {string} locale - Language code the translations are stored under
+	 */
+	async function loadTranslations(locale) {
 		if (typeof window !== "undefined" && window.$changeLanguage) {
 			try {
-				await window.$changeLanguage(newLocale);
+				await window.$changeLanguage(locale);
 			} catch (error) {
 				console.error("Failed to load translations:", error);
 			}
@@ -271,9 +292,11 @@ export function useLocale() {
 			allowedLocales.value = cachedAllowed;
 		}
 
-		// If online and haven't fetched from server yet, get server language
-		if (!offlineState.isOffline && !serverLanguageFetched) {
-			serverLanguageFetched = true;
+		// If online and signed in, get this user's language from the server, once
+		const user = session.user;
+		if (!offlineState.isOffline && user && languageFetchedFor !== user) {
+			const firstUser = languageFetchedFor === null;
+			languageFetchedFor = user;
 
 			// Fetch allowed locales from server
 			const serverAllowed = await fetchAllowedLocalesFromServer();
@@ -281,14 +304,16 @@ export function useLocale() {
 				allowedLocales.value = serverAllowed;
 			}
 
-			const serverLocale = await fetchLanguageFromServer();
+			const serverLocale = await fetchLanguageFromServer(firstUser);
 
-			// If server returned a different language, switch to it
+			// If server returned a different language, show it (the user's record already has it)
 			if (serverLocale && serverLocale !== cachedLocale) {
 				log.info(
 					`Server language (${serverLocale}) differs from cached (${cachedLocale}), switching`
 				);
-				await changeLocale(serverLocale);
+				applyLocale(serverLocale);
+				localStorage.setItem(PREFARED_LANGUAGE_KEY, serverLocale);
+				await loadTranslations(serverLocale);
 			}
 		}
 	}

@@ -1,8 +1,12 @@
 # Copyright (c) 2024, POS Next and contributors
 # For license information, please see license.txt
 
+from pathlib import Path
+
 import frappe
 from frappe import translate
+
+TRANSLATIONS = Path(__file__).resolve().parents[1] / "translations"
 
 
 @frappe.whitelist()
@@ -62,12 +66,12 @@ def get_allowed_locales():
 def get_allowed_locales_from_settings():
 	"""
 	Get allowed locales from POS Settings.
-	Falls back to English, Arabic, the site's language and the user's own if not configured.
+	Falls back to English, Arabic, the site's language and its users' languages if not configured.
 
 	Returns:
 		set: Set of allowed locale codes
 	"""
-	default_locales = {"ar", "en"} | site_and_user_locales()
+	default_locales = {"ar", "en"} | site_locales()
 
 	try:
 		# Get the first POS Settings (or we could use a specific one based on user's profile)
@@ -86,22 +90,29 @@ def get_allowed_locales_from_settings():
 		return default_locales
 
 
-def site_and_user_locales():
+def site_locales():
 	"""
-	The site's default language and the session user's, so a user can always
-	pick the language the site already shows them.
+	The site's default language and the languages of its enabled desk users, each
+	kept only when the POS has a translation for it. The list is the same whoever
+	asks, so a user who changes language can always change back.
 
 	Returns:
 		set: Lower-cased language codes
 	"""
 	try:
-		languages = (
+		languages = [
 			frappe.db.get_single_value("System Settings", "language"),
-			frappe.db.get_value("User", frappe.session.user, "language"),
-		)
+			*frappe.get_all(
+				"User",
+				filters={"enabled": 1, "user_type": "System User"},
+				pluck="language",
+				distinct=True,
+			),
+		]
 	except Exception:
 		return set()
-	return {language.lower() for language in languages if language}
+	translated = {path.stem.lower() for path in TRANSLATIONS.glob("*.csv")}
+	return {language.lower() for language in languages if language} & translated
 
 
 @frappe.whitelist()

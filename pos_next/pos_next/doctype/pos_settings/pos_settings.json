@@ -105,7 +105,7 @@
    "label": "Localization"
   },
   {
-   "description": "Select languages available in the POS language switcher. If empty: English, Arabic, the site's language and the user's own.",
+   "description": "Select languages available in the POS language switcher. If empty: English, Arabic, the site's language and its users' languages.",
    "fieldname": "allowed_locales",
    "fieldtype": "Table MultiSelect",
    "label": "Allowed Languages",

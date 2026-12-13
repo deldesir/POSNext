@@ -29,7 +29,7 @@ POS Next supports the following languages out of the box:
 
 ### Default Behavior
 
-- If **no languages are selected**, English and Arabic are available, with the site's language (System Settings) and the signed-in user's own language when POS Next supports them
+- If **no languages are selected**, English and Arabic are available, with the site's language (System Settings) and the languages of its enabled desk users when POS Next has a translation for them. The list is the same for every user
 - If **one or more languages are selected**, only those languages will appear in the language switcher
 
 ## French
