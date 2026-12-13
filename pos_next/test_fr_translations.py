@@ -119,6 +119,14 @@ SERVER_DYNAMIC_CALLS = {
 NOT_LITERAL = r"""\(\s*([^\s"')][^,)]*?)\s*[,)]"""
 DYNAMIC = re.compile(r"(?<![\w$])__" + NOT_LITERAL)
 DESK_CALL = re.compile(rf"(?<![\w$.])_?_\(\s*{STRING}")
+# The till is opened and closed ("Ouvrir la caisse", "Clôture de caisse"). "Session" names the
+# period only, because "ouvrir une session" also means signing in (docs/LOCALIZATION.md).
+SESSION_AS_ACT = re.compile(
+	r"\b(?:ouvr\w+|ferm\w+)\s+(?:d'abord\s+)?(?:une|la|votre|cette)\s+(?:nouvelle\s+)?session\b"
+	r"|\b(?:ouverture|clôture)s?\s+de\s+(?:la\s+)?session\b"
+	r"|\bsession\s+PDV\b",
+	re.IGNORECASE,
+)
 PRINT_FORMAT = re.compile(r'_\(\\"((?:[^"\\]|\\[^"])+)\\"(, context=R)?\)')
 
 
@@ -336,6 +344,14 @@ class TestFrenchTranslationCoverage(unittest.TestCase):
 		]
 		self.assertFalse(
 			broken, "Rows whose French drops or changes a placeholder or a tag:\n" + "\n".join(broken)
+		)
+
+	def test_the_till_is_opened_and_closed_not_a_session(self):
+		wrong = [f"{row[0]!r} -> {row[1]!r}" for row in rows() if SESSION_AS_ACT.search(row[1])]
+		self.assertFalse(
+			wrong,
+			'Rows that open or close a "session". The till is opened and closed ("la caisse"):\n'
+			+ "\n".join(wrong),
 		)
 
 	def test_rows_are_filled_and_unique(self):

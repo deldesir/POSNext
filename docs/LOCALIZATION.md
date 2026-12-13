@@ -40,6 +40,7 @@ Conventions:
 
 - "vous"; buttons in the infinitive ("Enregistrer"); sentence case; statuses in the masculine ("Fermé", "Actif").
 - A no-break space before `: ; ! ?`. Rows with the context `POS Receipt` keep a plain space, for receipt printers.
+- A cashier opens and closes the till: "Ouvrir la caisse", "Fermer la caisse", and the documents are "Ouverture de caisse" and "Clôture de caisse". "Session" names the period only ("cette session", "Historique des sessions", "session de caisse" where it is first named), because "ouvrir une session" also means signing in.
 - Month names in lower case ("5 novembre 2026"). A value ERPNext gives, such as an invoice status, keeps ERPNext's French.
 - Frappe merges the translations of all apps into one dictionary, so a row for a general word ("Checkout", "Closed", "Grand Total") is also read by the ERPNext desk and the web shop. Such a row keeps the wording those screens already use, unless the POS means something else ("Shift" is "Session").
 
@@ -48,9 +49,9 @@ Terms:
 | English | French |
 |---------|--------|
 | POS, POS Profile | PDV, Profil PDV |
-| Shift | Session |
-| Open shift, Close shift | Ouvrir une session, Fermer la session |
-| Shift closing (the document) | Clôture de session |
+| Shift (the period) | Session, session de caisse |
+| Open shift, Close shift | Ouvrir la caisse, Fermer la caisse |
+| Shift opening, Shift closing (the documents) | Ouverture de caisse, Clôture de caisse |
 | Cart, Checkout | Panier, Payer |
 | Mode of Payment, Payment Method | Moyen de paiement |
 | Cash, Change, Change Due | Espèces, Monnaie rendue, Monnaie à rendre |
