@@ -62,12 +62,12 @@ def get_allowed_locales():
 def get_allowed_locales_from_settings():
 	"""
 	Get allowed locales from POS Settings.
-	Falls back to default locales if not configured.
+	Falls back to English, Arabic, the site's language and the user's own if not configured.
 
 	Returns:
 		set: Set of allowed locale codes
 	"""
-	default_locales = {"ar", "en"}
+	default_locales = {"ar", "en"} | site_and_user_locales()
 
 	try:
 		# Get the first POS Settings (or we could use a specific one based on user's profile)
@@ -84,6 +84,24 @@ def get_allowed_locales_from_settings():
 		return default_locales
 	except Exception:
 		return default_locales
+
+
+def site_and_user_locales():
+	"""
+	The site's default language and the session user's, so a user can always
+	pick the language the site already shows them.
+
+	Returns:
+		set: Lower-cased language codes
+	"""
+	try:
+		languages = (
+			frappe.db.get_single_value("System Settings", "language"),
+			frappe.db.get_value("User", frappe.session.user, "language"),
+		)
+	except Exception:
+		return set()
+	return {language.lower() for language in languages if language}
 
 
 @frappe.whitelist()

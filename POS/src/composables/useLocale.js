@@ -56,6 +56,12 @@ export const SUPPORTED_LOCALES = {
 		countryCode: "br",
 		dir: "ltr",
 	},
+	fr: {
+		name: "French",
+		nativeName: "Français",
+		countryCode: "fr",
+		dir: "ltr",
+	},
 };
 
 /**
