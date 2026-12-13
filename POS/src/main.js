@@ -190,22 +190,12 @@ async function initializeApp() {
 	// -------------------------------------------------------------------------
 
 	if (user) {
-		import("./stores/bootstrap")
-			.then(async ({ useBootstrapStore }) => {
-				const bootstrapStore = useBootstrapStore();
+		import("./utils/bootstrapSettings")
+			.then(async ({ applyBootstrapSettings }) => {
 				try {
-					await bootstrapStore.loadInitialData();
-					// Initialize precision settings from bootstrap data
-					const { initPrecision } = await import("./utils/currency");
-					initPrecision(bootstrapStore.getPreloadedPrecision());
-					log.debug("Precision settings initialized from bootstrap");
-
-					// Receipt options (UOM after quantity) and the profile's print format
-					const { configureReceipt, rememberProfilePrintSettings } = await import(
-						"./utils/printInvoice"
-					);
-					configureReceipt(bootstrapStore.getPreloadedPrintSettings());
-					rememberProfilePrintSettings(bootstrapStore.getPreloadedPOSProfile());
+					// Precision, number format and receipt options from bootstrap data
+					const bootstrapStore = await applyBootstrapSettings();
+					log.debug("Settings initialized from bootstrap");
 
 					// Initialize Socket.IO with correct site name from bootstrap
 					if (typeof window !== "undefined") {
