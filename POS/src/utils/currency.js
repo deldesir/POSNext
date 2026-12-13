@@ -252,6 +252,9 @@ export function formatCurrencyNumber(value, locale = DEFAULT_LOCALE) {
 
 const DATE_OPTIONS = { day: "numeric", month: "short", year: "numeric" };
 const TIME_OPTIONS = { hour: "numeric", minute: "2-digit", hour12: true };
+// French writes the time on 24 hours: "21:15"
+const TIME_OPTIONS_24H = { hour: "2-digit", minute: "2-digit", hour12: false };
+const timeOptions = (locale) => (locale.startsWith("fr") ? TIME_OPTIONS_24H : TIME_OPTIONS);
 
 /** Parse a Date, timestamp, "YYYY-MM-DD" (local day), "HH:MM[:SS]" or Frappe datetime string */
 function toDate(value) {
@@ -271,16 +274,16 @@ export function formatDate(value, locale = DEFAULT_LOCALE) {
 	return date ? date.toLocaleDateString(locale, DATE_OPTIONS) : "";
 }
 
-/** Format 12h time: "9:15 م" / "9:15 PM" */
+/** Format time: "9:15 م" / "9:15 PM" / "21:15" in French */
 export function formatTime(value, locale = DEFAULT_LOCALE) {
 	const date = value ? toDate(value) : null;
-	return date ? date.toLocaleTimeString(locale, TIME_OPTIONS) : "";
+	return date ? date.toLocaleTimeString(locale, timeOptions(locale)) : "";
 }
 
-/** Format date and 12h time: "5 نوفمبر 2026، 9:15 م" / "Nov 5, 2026, 9:15 PM" */
+/** Format date and time: "5 نوفمبر 2026، 9:15 م" / "Nov 5, 2026, 9:15 PM" / "5 nov. 2026, 21:15" */
 export function formatDateTime(value, locale = DEFAULT_LOCALE) {
 	const date = value ? toDate(value) : null;
-	return date ? date.toLocaleString(locale, { ...DATE_OPTIONS, ...TIME_OPTIONS }) : "";
+	return date ? date.toLocaleString(locale, { ...DATE_OPTIONS, ...timeOptions(locale) }) : "";
 }
 
 /** Get CSS class for positive/negative values */

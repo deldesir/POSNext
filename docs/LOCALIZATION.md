@@ -23,12 +23,51 @@ POS Next supports the following languages out of the box:
 |----------|------|-----------|
 | English | en | Left-to-Right |
 | Arabic | ar | Right-to-Left |
+| French | fr | Left-to-Right |
+| Indonesian | id | Left-to-Right |
 | Portuguese (Brazil) | pt-br | Left-to-Right |
 
 ### Default Behavior
 
-- If **no languages are selected**, English and Arabic will be available by default
+- If **no languages are selected**, English and Arabic are available, with the site's language (System Settings) and the languages of its enabled desk users when POS Next has a translation for them. The list is the same for every user
 - If **one or more languages are selected**, only those languages will appear in the language switcher
+
+## French
+
+`pos_next/translations/fr.csv` has a row for every string the POS shows and every message the server sends. `pos_next/test_fr_translations.py` fails when a string has no row, or when a row loses a placeholder or a tag.
+
+Conventions:
+
+- "vous"; buttons in the infinitive ("Enregistrer"); sentence case; statuses in the masculine ("Fermé", "Actif").
+- A no-break space before `: ; ! ?`. Rows with the context `POS Receipt` keep a plain space, for receipt printers.
+- Month names in lower case ("5 novembre 2026"). A value ERPNext gives, such as an invoice status, keeps ERPNext's French.
+- Frappe merges the translations of all apps into one dictionary, so a row for a general word ("Checkout", "Closed", "Grand Total") is also read by the ERPNext desk and the web shop. Such a row keeps the wording those screens already use, unless the POS means something else ("Shift" is "Session").
+
+Terms:
+
+| English | French |
+|---------|--------|
+| POS, POS Profile | PDV, Profil PDV |
+| Shift | Session |
+| Open shift, Close shift | Ouvrir une session, Fermer la session |
+| Shift closing (the document) | Clôture de session |
+| Cart, Checkout | Panier, Payer |
+| Mode of Payment, Payment Method | Moyen de paiement |
+| Cash, Change, Change Due | Espèces, Monnaie rendue, Monnaie à rendre |
+| Balance Due, Outstanding Amount | Reste à payer, Montant dû |
+| Pay on Account, Credit Sale | Vente à crédit |
+| Expected, Difference, Cash Over, Cash Short | Attendu, Écart, Excédent, Manquant |
+| Invoice, Return, Credit Note | Facture, Retour, Avoir |
+| Submit, Hold | Valider, Mettre en attente |
+| Customer, Item, Product | Client, Article, Article |
+| Warehouse, UOM, Batch, Serial No | Entrepôt, Unité, Lot, N° de série |
+| Discount, Offer, Coupon, Gift Card | Remise, Offre, Coupon, Carte-cadeau |
+| Grand Total, Net Total | Total TTC, Total net |
+| Expense (paid from the till), Expense Account | Dépense, Compte de charges |
+| Write Off | Passer en perte |
+| Offline, Sync | Hors ligne, Synchroniser |
+| Company, Sales Person, Cashier | Société, Vendeur, Caissier |
+| Failed to ..., Please ... | Impossible de ..., Veuillez ... |
 
 ## Using the Language Switcher
 
