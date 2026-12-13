@@ -7,6 +7,8 @@
  * - Commercial Rounding: Rounds .5 away from zero
  */
 
+import { ref } from "vue";
+
 // =============================================================================
 // Settings (initialized from bootstrap)
 // =============================================================================
@@ -19,35 +21,60 @@ let settings = {
 };
 
 /**
- * Grouping and decimal marks of ERPNext's number formats (System Settings),
- * as frappe's own number_format_info gives them. A space that groups digits
- * is written as a no-break space, so an amount never wraps.
+ * Grouping and decimal marks of ERPNext's number formats with decimals
+ * (System Settings), as frappe's own number_format_info gives them. A space
+ * that groups digits is written as a no-break space, so an amount never wraps.
+ * The two formats without decimals ("#.###", "#,###") are left to the language.
  */
-const NUMBER_FORMAT_MARKS = {
-	"#,###.##": [",", "."],
-	"#.###,##": [".", ","],
-	"# ###.##": ["\u00A0", "."],
-	"# ###,##": ["\u00A0", ","],
-	"#'###.##": ["'", "."],
-	"#, ###.##": [",\u00A0", "."],
-	"#,##,###.##": [",", "."],
-	"#,###.###": [",", "."],
-};
+const NUMBER_FORMAT_MARKS = new Map([
+	["#,###.##", [",", "."]],
+	["#.###,##", [".", ","]],
+	["# ###.##", ["\u00A0", "."]],
+	["# ###,##", ["\u00A0", ","]],
+	["#'###.##", ["'", "."]],
+	["#, ###.##", [",\u00A0", "."]],
+	["#,##,###.##", [",", "."]],
+	["#,###.###", [",", "."]],
+]);
 
-/** The site's number format once the bootstrap has given it, else null */
-let siteNumberFormat = null;
+const PRECISION_KEY = "pos_next_precision";
 
-/** Initialize settings from bootstrap data */
-export function initPrecision(data) {
-	if (!data) return;
+/**
+ * The site's number format once the till knows it, else null. A ref, so the
+ * amounts already on screen are drawn again when the bootstrap brings it.
+ */
+const siteNumberFormat = ref(null);
+
+function applyPrecision(data) {
 	settings = {
 		currency: data.currency ?? 2,
 		float: data.float ?? 3,
 		rounding_method: data.rounding_method || "Banker's Rounding",
 		number_format: data.number_format || "#,###.##",
 	};
-	siteNumberFormat = data.number_format || null;
+	siteNumberFormat.value = data.number_format || null;
 	_formatterCache.clear();
+}
+
+/** Initialize settings from bootstrap data, and keep them for a start without the server */
+export function initPrecision(data) {
+	if (!data) return;
+	applyPrecision(data);
+	try {
+		globalThis.localStorage?.setItem(PRECISION_KEY, JSON.stringify(data));
+	} catch {
+		// storage unavailable: the values still apply this session
+	}
+}
+
+/** The settings the server gave last, so a till started offline prints the same way */
+function rememberedPrecision() {
+	try {
+		const stored = JSON.parse(globalThis.localStorage?.getItem(PRECISION_KEY) || "null");
+		return stored && typeof stored === "object" ? stored : null;
+	} catch {
+		return null;
+	}
 }
 
 /** Get current settings */
@@ -129,36 +156,54 @@ export { getSymbol as getCurrencySymbol };
 
 const _formatterCache = new Map();
 
+const remembered = rememberedPrecision();
+if (remembered) applyPrecision(remembered);
+
 /**
  * Digits follow the site's number format when the till knows it, so the till,
  * the desk and the receipts print the same marks; otherwise the language's.
  */
 function getFormatter(minDigits, locale = DEFAULT_LOCALE, maxDigits = minDigits) {
-	const marks = NUMBER_FORMAT_MARKS[siteNumberFormat];
-	const key = `${marks ? siteNumberFormat : locale}:${minDigits}:${maxDigits}`;
+	const format = siteNumberFormat.value;
+	const marks = NUMBER_FORMAT_MARKS.get(format);
+	const key = `${marks ? `${format}|` : ""}${locale}:${minDigits}:${maxDigits}`;
 	if (!_formatterCache.has(key)) {
 		const options = { minimumFractionDigits: minDigits, maximumFractionDigits: maxDigits };
 		_formatterCache.set(
 			key,
 			marks
-				? siteFormatter(siteNumberFormat, marks, options)
+				? siteFormatter(format, marks, options, locale)
 				: new Intl.NumberFormat(locale, options)
 		);
 	}
 	return _formatterCache.get(key);
 }
 
+/** The language's own minus sign: Arabic puts a left-to-right mark before it */
+function minusSign(locale) {
+	try {
+		const parts = new Intl.NumberFormat(locale).formatToParts(-1);
+		const at = parts.findIndex((part) => part.type === "minusSign");
+		if (at < 0) return "-";
+		return parts
+			.slice(0, at + 1)
+			.map((part) => part.value)
+			.join("");
+	} catch {
+		return "-";
+	}
+}
+
 /** A formatter that prints en-US digits with the site format's own marks */
-function siteFormatter(format, [group, decimal], options) {
+function siteFormatter(format, [group, decimal], options, locale) {
 	// "#,##,###.##" groups the Indian way: 12,34,567.00
 	const digits = new Intl.NumberFormat(format === "#,##,###.##" ? "en-IN" : "en-US", options);
+	const swap = { group, decimal, minusSign: minusSign(locale) };
 	return {
 		format: (value) =>
 			digits
 				.formatToParts(value)
-				.map((part) =>
-					part.type === "group" ? group : part.type === "decimal" ? decimal : part.value
-				)
+				.map((part) => swap[part.type] ?? part.value)
 				.join(""),
 	};
 }
@@ -174,9 +219,12 @@ export function formatCurrency(value, currency = DEFAULT_CURRENCY, locale = DEFA
 	if (typeof value !== "number" || Number.isNaN(value)) return "";
 	const abs = Math.abs(value);
 	const number = getFormatter(settings.currency, locale).format(abs);
-	// LTR isolate keeps the minus sign left of the digits in RTL text
 	if (isArabic(locale)) {
-		return `${value < 0 ? `\u2066-${number}\u2069` : number} ${getSymbol(currency, locale)}`;
+		// LTR isolate keeps the minus sign left of the digits in RTL text, and
+		// keeps in order the digits a site format groups with ' or a space
+		const amount = value < 0 ? `-${number}` : number;
+		const isolate = value < 0 || /[^\d.,\u00A0]/.test(number);
+		return `${isolate ? `\u2066${amount}\u2069` : amount} ${getSymbol(currency, locale)}`;
 	}
 	const formatted = `${getSymbol(currency, locale)} ${number}`;
 	return value < 0 ? `-${formatted}` : formatted;
@@ -184,8 +232,8 @@ export function formatCurrency(value, currency = DEFAULT_CURRENCY, locale = DEFA
 
 /** Format value as number string (no symbol) */
 export function formatCurrencyNumber(value, locale = DEFAULT_LOCALE) {
-	if (typeof value !== "number" || Number.isNaN(value)) return "0.00";
-	return getFormatter(settings.currency, locale).format(value);
+	const number = typeof value !== "number" || Number.isNaN(value) ? 0 : value;
+	return getFormatter(settings.currency, locale).format(number);
 }
 
 // =============================================================================
