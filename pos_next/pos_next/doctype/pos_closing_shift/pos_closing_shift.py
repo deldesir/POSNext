@@ -630,6 +630,8 @@ def _process_invoice(
 	# with the GL by exactly the credit note.
 	credit_return = bool(is_return and not invoice.payments)
 
+	posting_time = str(invoice.posting_time) if invoice.get("posting_time") is not None else ""
+
 	# Money actually collected on this sale, in company currency.  A pure
 	# Pay-on-Account credit sale has paid_amount == 0; a partial sale carries
 	# only its cash/card down-payment.  Returns keep the full (signed) amount —
@@ -653,6 +655,7 @@ def _process_invoice(
 		{
 			invoice_field: invoice.name,
 			"posting_date": invoice.posting_date,
+			"posting_time": posting_time,
 			"grand_total": base_grand_total,
 			"transaction_currency": invoice.get("currency") or company_currency,
 			"transaction_amount": flt(invoice.get("grand_total")),
@@ -862,7 +865,7 @@ def make_closing_shift_from_opening(opening_shift):
 			{
 				k: v
 				for k, v in txn.items()
-				if k not in ("is_return", "return_against", "collected_amount", "outstanding_amount")
+				if k not in ("is_return", "return_against", "collected_amount", "outstanding_amount", "posting_time")
 			}
 			for txn in pos_transactions
 		],
