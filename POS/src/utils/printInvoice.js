@@ -1,6 +1,11 @@
 import { withSubpath } from "./subpath";
 import { call } from "@/utils/apiWrapper";
-import { DEFAULT_CURRENCY, DEFAULT_LOCALE, formatCurrency, formatCurrencyNumber } from "@/utils/currency";
+import {
+	DEFAULT_CURRENCY,
+	formatCurrency,
+	formatCurrencyNumber,
+	formatNumber,
+} from "@/utils/currency";
 import { logger } from "@/utils/logger";
 import { getOfflineReceiptPayload } from "@/utils/offline/offlineReceiptCache";
 import { getOfflineInvoiceByOfflineId } from "@/utils/offline/sync";
@@ -176,8 +181,7 @@ function num(value) {
 }
 
 function formatQty(value) {
-	const rounded = Math.round(value * 1000) / 1000;
-	return rounded.toLocaleString(DEFAULT_LOCALE, { maximumFractionDigits: 3 });
+	return formatNumber(Math.round(value * 1000) / 1000);
 }
 
 function receiptLine(label, value, cls = "") {

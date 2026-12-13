@@ -18,6 +18,25 @@ let settings = {
 	number_format: "#,###.##",
 };
 
+/**
+ * Grouping and decimal marks of ERPNext's number formats (System Settings),
+ * as frappe's own number_format_info gives them. A space that groups digits
+ * is written as a no-break space, so an amount never wraps.
+ */
+const NUMBER_FORMAT_MARKS = {
+	"#,###.##": [",", "."],
+	"#.###,##": [".", ","],
+	"# ###.##": ["\u00A0", "."],
+	"# ###,##": ["\u00A0", ","],
+	"#'###.##": ["'", "."],
+	"#, ###.##": [",\u00A0", "."],
+	"#,##,###.##": [",", "."],
+	"#,###.###": [",", "."],
+};
+
+/** The site's number format once the bootstrap has given it, else null */
+let siteNumberFormat = null;
+
 /** Initialize settings from bootstrap data */
 export function initPrecision(data) {
 	if (!data) return;
@@ -27,6 +46,7 @@ export function initPrecision(data) {
 		rounding_method: data.rounding_method || "Banker's Rounding",
 		number_format: data.number_format || "#,###.##",
 	};
+	siteNumberFormat = data.number_format || null;
 	_formatterCache.clear();
 }
 
@@ -109,18 +129,44 @@ export { getSymbol as getCurrencySymbol };
 
 const _formatterCache = new Map();
 
-function getFormatter(precision, locale = DEFAULT_LOCALE) {
-	const key = `${locale}:${precision}`;
+/**
+ * Digits follow the site's number format when the till knows it, so the till,
+ * the desk and the receipts print the same marks; otherwise the language's.
+ */
+function getFormatter(minDigits, locale = DEFAULT_LOCALE, maxDigits = minDigits) {
+	const marks = NUMBER_FORMAT_MARKS[siteNumberFormat];
+	const key = `${marks ? siteNumberFormat : locale}:${minDigits}:${maxDigits}`;
 	if (!_formatterCache.has(key)) {
+		const options = { minimumFractionDigits: minDigits, maximumFractionDigits: maxDigits };
 		_formatterCache.set(
 			key,
-			new Intl.NumberFormat(locale, {
-				minimumFractionDigits: precision,
-				maximumFractionDigits: precision,
-			})
+			marks
+				? siteFormatter(siteNumberFormat, marks, options)
+				: new Intl.NumberFormat(locale, options)
 		);
 	}
 	return _formatterCache.get(key);
+}
+
+/** A formatter that prints en-US digits with the site format's own marks */
+function siteFormatter(format, [group, decimal], options) {
+	// "#,##,###.##" groups the Indian way: 12,34,567.00
+	const digits = new Intl.NumberFormat(format === "#,##,###.##" ? "en-IN" : "en-US", options);
+	return {
+		format: (value) =>
+			digits
+				.formatToParts(value)
+				.map((part) =>
+					part.type === "group" ? group : part.type === "decimal" ? decimal : part.value
+				)
+				.join(""),
+	};
+}
+
+/** Format a plain number, such as a quantity, with up to maxDigits decimals */
+export function formatNumber(value, maxDigits = 3, locale = DEFAULT_LOCALE) {
+	if (typeof value !== "number" || Number.isNaN(value)) return "";
+	return getFormatter(0, locale, maxDigits).format(value);
 }
 
 /** Format value as currency string with symbol (after the amount in Arabic: "1,234.50 ج.م") */
