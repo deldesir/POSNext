@@ -89,6 +89,69 @@ describe("the till's language and the server", () => {
 		expect(till.isRTL.value).toBe(true)
 	})
 
+	it("loads the user's translations at a sign-in, even when the device already shows their language", async () => {
+		localStorage.setItem("pos_next_language", "fr")
+		const till = await page()
+		await till.initLocale()
+		expect(till.locale.value).toBe("fr")
+		expect(window.$changeLanguage).not.toHaveBeenCalled()
+
+		h.session.user = "cashier@example.com"
+		await till.initLocale()
+		expect(window.$changeLanguage).toHaveBeenCalledTimes(1)
+		expect(window.$changeLanguage).toHaveBeenCalledWith("fr")
+	})
+
+	it("loads nothing more when the page starts with the user signed in and their language", async () => {
+		localStorage.setItem("pos_next_language", "fr")
+		h.session.user = "cashier@example.com"
+		const till = await page()
+		await till.initLocale()
+		expect(called("get_user_language")).toHaveLength(1)
+		expect(window.$changeLanguage).not.toHaveBeenCalled()
+	})
+
+	it("asks once when several parts of the screen start together", async () => {
+		h.session.user = "cashier@example.com"
+		const till = await page()
+		await Promise.all([till.initLocale(), till.initLocale(), till.initLocale()])
+		expect(called("get_user_language")).toHaveLength(1)
+		expect(called("get_allowed_locales")).toHaveLength(1)
+	})
+
+	it("asks again after a request that got no answer", async () => {
+		h.session.user = "cashier@example.com"
+		const answers = { ...h.server }
+		h.server.get_user_language = () => {
+			throw new TypeError("Failed to fetch")
+		}
+		h.server.get_allowed_locales = h.server.get_user_language
+		const till = await page()
+		await till.initLocale()
+		expect(till.locale.value).toBe("en")
+
+		Object.assign(h.server, answers)
+		await till.initLocale()
+		expect(till.locale.value).toBe("fr")
+	})
+
+	it("keeps a language the user picks while the server is still answering", async () => {
+		h.session.user = "cashier@example.com"
+		let answer
+		h.server.get_user_language = () =>
+			new Promise((resolve) => {
+				answer = resolve
+			})
+		const till = await page()
+		const start = till.initLocale()
+		await vi.waitFor(() => expect(answer).toBeTypeOf("function"))
+		await till.changeLocale("ar")
+		answer({ locale: "fr" })
+		await start
+		expect(till.locale.value).toBe("ar")
+		expect(localStorage.getItem("pos_next_language")).toBe("ar")
+	})
+
 	it("does not ask while the server is out of reach, and asks once it is back", async () => {
 		h.session.user = "cashier@example.com"
 		h.offline.isOffline = true
@@ -119,7 +182,6 @@ describe("the till's language and the server", () => {
 		h.server.change_user_language = () => {
 			throw Object.assign(new Error("Locale 'ar' is not supported"), {
 				exc_type: "ValidationError",
-				status: 417,
 			})
 		}
 		h.server.get_allowed_locales = () => ({ locales: ["en", "fr"] })
@@ -135,6 +197,8 @@ describe("the till's language and the server", () => {
 			"en",
 			"fr",
 		])
+		const { DEFAULT_LOCALE } = await import("../../utils/currency")
+		expect(DEFAULT_LOCALE).toBe("fr-u-nu-latn")
 	})
 
 	it("goes back as well when the server answers with a status and no error type", async () => {

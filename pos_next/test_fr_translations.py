@@ -1,6 +1,7 @@
 # Copyright (c) 2026, BrainWise and contributors
-"""French covers the till: every text the POS shows and every server message has a row in
-pos_next/translations/fr.csv, and each row keeps the placeholders and tags of its source."""
+"""French covers the till: every text the POS shows, every server message and every text of the
+desk's scripts has a row in pos_next/translations/fr.csv, and each row keeps the placeholders
+and tags of its source."""
 
 import ast
 import csv
@@ -97,10 +98,27 @@ DYNAMIC_CALLS = {
 		"suggestion.status",
 		"summaryRefundLabel",
 	},
+	"utils/authorizationSummary.js": {"t(context.amountLabel)", "t(text)"},
 	"utils/printInvoice.js": {"item.uom", "msg", "p.mode_of_payment"},
 }
 
-DYNAMIC = re.compile(r"""(?<![\w$.])__\(\s*([^\s"'`)][^,)]*?)\s*[,)]""")
+# _() calls of the server whose first argument is not a literal, by file. The
+# report labels join a payment method's name and an English word (#56).
+SERVER_DYNAMIC_CALLS = {
+	"pos_next/authorization/gate.py": ["action.name", "action.name"],
+	"pos_next/pos_next/report/payments_and_cash_control_report/payments_and_cash_control_report.py": [
+		"f'{method} Closing'",
+		"f'{method} Diff'",
+		"f'{method} Expected'",
+		"f'{method} Opening'",
+	],
+}
+
+# What a call may pass besides a literal: anything but a quote. A template
+# literal and a call through an object (this.__, window.__) count.
+NOT_LITERAL = r"""\(\s*([^\s"')][^,)]*?)\s*[,)]"""
+DYNAMIC = re.compile(r"(?<![\w$])__" + NOT_LITERAL)
+DESK_CALL = re.compile(rf"(?<![\w$.])_?_\(\s*{STRING}")
 PRINT_FORMAT = re.compile(r'_\(\\"((?:[^"\\]|\\[^"])+)\\"(, context=R)?\)')
 
 
@@ -147,40 +165,75 @@ def print_format_keys():
 
 
 def dynamic_calls():
-	"""Return {file: {first argument}} for the __() calls that pass no literal."""
+	"""Return {file: {first argument}} for the __() and helper calls that pass no literal."""
 	calls = {}
 	for name, code in pos_sources():
 		found = {m.group(1) for m in DYNAMIC.finditer(code)}
+		if name in WRAPPERS:
+			helper = WRAPPERS[name][0]
+			found |= {
+				f"{helper}({m.group(1)})" for m in re.finditer(rf"(?<![\w$.]){helper}" + NOT_LITERAL, code)
+			}
 		if found:
 			calls[name] = found
 	return calls
 
 
-def server_messages():
-	"""Return {(source, context): file} for every literal _() call in the server code."""
-	messages = {}
-	for path in SERVER.rglob("*.py"):
+def desk_keys():
+	"""Return {(source, ""): file} for the literal __() and _() calls of the desk's scripts and templates."""
+	keys = {}
+	for path in sorted(SERVER.rglob("*")):
+		if path.suffix not in {".js", ".html"} or {"public", "pos"} <= set(path.parts) or "www" in path.parts:
+			continue
+		code = COMMENTS.sub("", path.read_text(encoding="utf-8"))
+		for m in DESK_CALL.finditer(code):
+			source = unescape(m.group(1) if m.group(1) is not None else m.group(2))
+			keys.setdefault((source, ""), str(path.relative_to(APP_ROOT)))
+	return keys
+
+
+def server_calls():
+	"""Yield (file, call node) for every _() call in the server code."""
+	for path in sorted(SERVER.rglob("*.py")):
 		if path.name.startswith("test_") or "tests" in path.parts:
 			continue
 		for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
 			if not (isinstance(node, ast.Call) and node.args):
 				continue
-			if getattr(node.func, "id", getattr(node.func, "attr", None)) not in ("_", "_lt"):
+			if getattr(node.func, "id", getattr(node.func, "attr", None)) in ("_", "_lt"):
+				yield str(path.relative_to(APP_ROOT)), node
+
+
+def action_names():
+	"""Return {(name, ""): file} for the authorization actions, which the server translates by name."""
+	names = {}
+	for path in sorted((SERVER / "authorization" / "actions").glob("*.py")):
+		for node in ast.parse(path.read_text(encoding="utf-8")).body:
+			if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)):
 				continue
-			source = node.args[0]
-			if not (isinstance(source, ast.Constant) and isinstance(source.value, str)):
-				continue
-			if not source.value.strip():
-				continue
-			context = next(
-				(
-					kw.value.value or ""
-					for kw in node.keywords
-					if kw.arg == "context" and isinstance(kw.value, ast.Constant)
-				),
-				"",
-			)
-			messages.setdefault((source.value, context), str(path.relative_to(APP_ROOT)))
+			if any(getattr(target, "id", "").startswith("ACTION_") for target in node.targets):
+				names[(node.value.value, "")] = str(path.relative_to(APP_ROOT))
+	return names
+
+
+def server_messages():
+	"""Return {(source, context): file} for every literal _() call in the server code."""
+	messages = {}
+	for file, node in server_calls():
+		source = node.args[0]
+		if not (isinstance(source, ast.Constant) and isinstance(source.value, str)):
+			continue
+		if not source.value.strip():
+			continue
+		context = next(
+			(
+				kw.value.value or ""
+				for kw in node.keywords
+				if kw.arg == "context" and isinstance(kw.value, ast.Constant)
+			),
+			"",
+		)
+		messages.setdefault((source.value, context), file)
 	return messages
 
 
@@ -244,6 +297,31 @@ class TestFrenchTranslationCoverage(unittest.TestCase):
 
 	def test_every_server_message_has_a_french_row(self):
 		self.assert_covered(server_messages(), "_() messages")
+
+	def test_every_action_name_has_a_french_row(self):
+		names = action_names()
+		self.assertTrue(names, "No authorization action found")
+		self.assert_covered(names, "action names")
+
+	def test_server_calls_without_a_literal_are_known(self):
+		"""A message built inside _(), as an f-string is, never finds its row."""
+		found = {}
+		for file, node in server_calls():
+			source = node.args[0]
+			if not (isinstance(source, ast.Constant) and isinstance(source.value, str)):
+				found.setdefault(file, []).append(ast.unparse(source))
+		self.assertEqual(
+			{file: sorted(calls) for file, calls in found.items()},
+			SERVER_DYNAMIC_CALLS,
+			'A _() call passes something other than a literal. Write _("... {0}").format(value) '
+			"so the message has a row.",
+		)
+
+	def test_every_desk_script_key_has_a_french_row(self):
+		keys = desk_keys()
+		self.assertTrue(any(file.endswith(".html") for file in keys.values()), "No template was read")
+		self.assertTrue(any(file.endswith(".js") for file in keys.values()), "No desk script was read")
+		self.assert_covered(keys, "desk script keys")
 
 	def test_rows_have_three_columns(self):
 		odd = [repr(row) for row in rows() if len(row) != 3]

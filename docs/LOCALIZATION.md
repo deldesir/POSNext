@@ -40,6 +40,7 @@ Conventions:
 
 - "vous"; buttons in the infinitive ("Enregistrer"); sentence case; statuses in the masculine ("Fermé", "Actif").
 - A no-break space before `: ; ! ?`. Rows with the context `POS Receipt` keep a plain space, for receipt printers.
+- Month names in lower case ("5 novembre 2026"). A value ERPNext gives, such as an invoice status, keeps ERPNext's French.
 - Frappe merges the translations of all apps into one dictionary, so a row for a general word ("Checkout", "Closed", "Grand Total") is also read by the ERPNext desk and the web shop. Such a row keeps the wording those screens already use, unless the POS means something else ("Shift" is "Session").
 
 Terms:

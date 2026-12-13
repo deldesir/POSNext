@@ -19,6 +19,9 @@ const ALLOWED_LOCALES_KEY = "pos_next_allowed_locales";
 /** The user whose language the server was last asked for, so each sign-in asks once */
 let languageFetchedFor = null;
 
+/** Who was signed in when the page first read its language: the start-up translations are theirs */
+let userAtStart;
+
 // Get flag URL from flagcdn.com
 function getFlagUrl(countryCode) {
 	if (!countryCode) return null;
@@ -282,6 +285,11 @@ export function useLocale() {
 	 * When online, fetches language from server; when offline, uses cache
 	 */
 	async function initLocale() {
+		const user = session.user;
+		if (userAtStart === undefined) {
+			userAtStart = user || null;
+		}
+
 		// First, apply cached language immediately (prevents flicker)
 		const cachedLocale = detectCachedLanguage();
 		applyLocale(cachedLocale);
@@ -293,9 +301,9 @@ export function useLocale() {
 		}
 
 		// If online and signed in, get this user's language from the server, once
-		const user = session.user;
 		if (!offlineState.isOffline && user && languageFetchedFor !== user) {
-			const firstUser = languageFetchedFor === null;
+			const fetchedBefore = languageFetchedFor;
+			const firstUser = fetchedBefore === null;
 			languageFetchedFor = user;
 
 			// Fetch allowed locales from server
@@ -306,11 +314,17 @@ export function useLocale() {
 
 			const serverLocale = await fetchLanguageFromServer(firstUser);
 
-			// If server returned a different language, show it (the user's record already has it)
-			if (serverLocale && serverLocale !== cachedLocale) {
-				log.info(
-					`Server language (${serverLocale}) differs from cached (${cachedLocale}), switching`
-				);
+			// No answer at all: ask again at the next mount
+			if (!serverAllowed && !serverLocale && languageFetchedFor === user) {
+				languageFetchedFor = fetchedBefore;
+			}
+
+			// Show the server's language (the user's record already has it) when it differs, or
+			// when the page started without this user and so without their translations.
+			// A language the user picked meanwhile stays.
+			const pickedMeanwhile = currentLocale.value !== cachedLocale;
+			if (serverLocale && !pickedMeanwhile && (serverLocale !== cachedLocale || user !== userAtStart)) {
+				log.info(`Showing the server's language (${serverLocale}), cached was ${cachedLocale}`);
 				applyLocale(serverLocale);
 				localStorage.setItem(PREFARED_LANGUAGE_KEY, serverLocale);
 				await loadTranslations(serverLocale);

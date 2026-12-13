@@ -58,6 +58,7 @@ class TestDefaultAllowedLocales(unittest.TestCase):
 		self.allowed("en", ["fr"])
 		self.assertEqual(self.user_query["filters"], {"enabled": 1, "user_type": "System User"})
 		self.assertEqual(self.user_query["pluck"], "language")
+		self.assertTrue(self.user_query["distinct"])
 
 	def test_the_list_is_the_same_whoever_asks(self):
 		one = self.allowed("en", ["en", "fr"], session_user="one@example.com")
@@ -77,6 +78,35 @@ class TestDefaultAllowedLocales(unittest.TestCase):
 		):
 			db.get_single_value.side_effect = RuntimeError("no database")
 			self.assertEqual(localization.get_allowed_locales_from_settings(), {"ar", "en"})
+
+
+class Refused(Exception):
+	pass
+
+
+class TestChangeUserLanguage(unittest.TestCase):
+	"""A user saves only a language the switcher offers."""
+
+	def change(self, locale, allowed):
+		with (
+			patch.object(localization, "get_allowed_locales_from_settings", return_value=allowed),
+			patch.object(localization.frappe, "db", MagicMock()) as db,
+			patch.object(localization.frappe, "session", frappe_dict(user="cashier@example.com")),
+			patch.object(localization.frappe, "throw", side_effect=Refused),
+		):
+			db.get_value.return_value = 1
+			self.db = db
+			return localization.change_user_language(locale)
+
+	def test_an_offered_language_is_saved_in_lower_case(self):
+		result = self.change("FR", {"ar", "en", "fr"})
+		self.db.set_value.assert_called_once_with("User", "cashier@example.com", "language", "fr")
+		self.assertEqual(result["locale"], "fr")
+
+	def test_a_language_outside_the_list_is_refused_and_not_saved(self):
+		with self.assertRaises(Refused):
+			self.change("fr", {"ar", "en"})
+		self.db.set_value.assert_not_called()
 
 
 def frappe_dict(**values):
