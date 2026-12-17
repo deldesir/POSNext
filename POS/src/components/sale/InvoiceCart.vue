@@ -105,17 +105,33 @@
 									</svg>
 								</div>
 								<div class="min-w-0 flex-1">
-									<p
-										dir="auto"
-										class="text-xs font-semibold text-gray-900 truncate leading-tight"
-									>
-										{{ customer.customer_name || customer.name }}
-										<span
-											v-if="customer.note"
-											class="ms-1 inline-block align-middle rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-medium text-emerald-800"
-											>{{ customer.note }}</span
+									<div class="flex items-center gap-1 min-w-0">
+										<p
+											dir="auto"
+											class="text-xs font-semibold text-gray-900 truncate leading-tight"
 										>
-									</p>
+											{{ customer.customer_name || customer.name }}
+											<span
+												v-if="customer.note"
+												class="ms-1 inline-block align-middle rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-medium text-emerald-800"
+												>{{ customer.note }}</span
+											>
+										</p>
+										<!-- PN-130: Friends & Family customer badge -->
+										<span
+											v-if="fnfCustomerBadge"
+											:class="[
+												'inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold border flex-shrink-0',
+												fnfCustomerBadge.muted
+													? 'bg-gray-100 text-gray-500 border-gray-200'
+													: 'bg-pink-50 text-pink-700 border-pink-200',
+											]"
+											:title="fnfCustomerBadge.title"
+											data-testid="fnf-customer-badge"
+										>
+											{{ fnfCustomerBadge.text }}
+										</span>
+									</div>
 									<p
 										v-if="customer.mobile_no"
 										dir="ltr"
@@ -445,7 +461,10 @@
 								}}</span>
 							</div>
 							<div class="flex-1 min-w-0 pointer-events-none">
-								<p dir="auto" class="text-[11px] font-semibold text-gray-900 truncate">
+								<p
+									dir="auto"
+									class="text-[11px] font-semibold text-gray-900 truncate"
+								>
 									{{ cust.customer_name }}
 									<span
 										v-if="cust.note"
@@ -453,7 +472,11 @@
 										>{{ cust.note }}</span
 									>
 								</p>
-								<p v-if="cust.mobile_no" dir="ltr" class="text-[9px] text-gray-600 text-start">
+								<p
+									v-if="cust.mobile_no"
+									dir="ltr"
+									class="text-[9px] text-gray-600 text-start"
+								>
 									{{ cust.mobile_no }}
 								</p>
 							</div>
@@ -715,9 +738,14 @@
 						class="flex-1 flex items-center gap-1.5 px-2.5 py-2 min-w-0 text-start"
 						:aria-label="__('Coupon')"
 					>
-						<FeatherIcon name="tag" class="w-3.5 h-3.5 text-emerald-700 flex-shrink-0" />
+						<FeatherIcon
+							name="tag"
+							class="w-3.5 h-3.5 text-emerald-700 flex-shrink-0"
+						/>
 						<span class="text-xs font-bold text-emerald-800 truncate" dir="ltr">
-							{{ cartStore.appliedCoupon.code }} −{{ formatCurrency(cartStore.appliedCoupon.amount) }}
+							{{ cartStore.appliedCoupon.code }} −{{
+								formatCurrency(cartStore.appliedCoupon.amount)
+							}}
 						</span>
 					</button>
 					<button
@@ -1070,17 +1098,26 @@
 							>
 								<FeatherIcon name="gift" class="w-3 h-3" />{{ __("Free gift") }}
 							</span>
-							<div dir="auto" class="mt-0.5 text-sm font-semibold text-[#1d2433] leading-snug line-clamp-2">
+							<div
+								dir="auto"
+								class="mt-0.5 text-sm font-semibold text-[#1d2433] leading-snug line-clamp-2"
+							>
 								{{ item.item_name }}
 							</div>
 						</div>
 						<div class="flex-shrink-0 text-end tabular-nums">
-							<div class="text-sm font-bold text-[#0f7a4a]">{{ __("Free of charge") }}</div>
-							<div v-if="giftValue(item) > 0" class="text-xs text-gray-500 line-through">
+							<div class="text-sm font-bold text-[#0f7a4a]">
+								{{ __("Free of charge") }}
+							</div>
+							<div
+								v-if="giftValue(item) > 0"
+								class="text-xs text-gray-500 line-through"
+							>
 								<bdi>{{ formatCurrency(giftValue(item)) }}</bdi>
 							</div>
 							<div class="text-xs text-gray-600 inline-flex items-center gap-1">
-								<bdi>{{ formatQuantity(item.quantity) }}</bdi><span aria-hidden="true">×</span>
+								<bdi>{{ formatQuantity(item.quantity) }}</bdi
+								><span aria-hidden="true">×</span>
 							</div>
 						</div>
 					</div>
@@ -1118,7 +1155,9 @@
 
 							<div class="flex-1 min-w-0">
 								<!-- Name and line total; the total wraps under the name below 1100px -->
-								<div class="flex flex-col min-[1100px]:flex-row min-[1100px]:items-start gap-x-2">
+								<div
+									class="flex flex-col min-[1100px]:flex-row min-[1100px]:items-start gap-x-2"
+								>
 									<h4
 										dir="auto"
 										class="flex-1 min-w-0 text-sm font-semibold text-gray-900 leading-snug line-clamp-2"
@@ -1129,8 +1168,15 @@
 										<div class="text-base font-bold text-[#1d2433]">
 											{{ formatCurrency(getLineAmount(item)) }}
 										</div>
-										<div v-if="lineSaving(item) > 0" class="text-xs text-gray-500 line-through">
-											{{ formatCurrency(getLineAmount(item) + lineSaving(item)) }}
+										<div
+											v-if="lineSaving(item) > 0"
+											class="text-xs text-gray-500 line-through"
+										>
+											{{
+												formatCurrency(
+													getLineAmount(item) + lineSaving(item)
+												)
+											}}
 										</div>
 									</div>
 								</div>
@@ -1144,12 +1190,53 @@
 										<bdi>{{ formatQuantity(item.quantity) }}</bdi>
 										<span aria-hidden="true">×</span>
 										<s v-if="getLineStrikePrice(item)" class="text-gray-500"
-											><bdi>{{ formatCurrency(getLineStrikePrice(item)) }}</bdi></s
+											><bdi>{{
+												formatCurrency(getLineStrikePrice(item))
+											}}</bdi></s
 										>
-										<bdi :class="getLineStrikePrice(item) ? 'font-semibold text-[#0f7a4a]' : ''">{{
-											formatCurrency(getLineNetRate(item))
-										}}</bdi>
+										<bdi
+											:class="
+												getLineStrikePrice(item)
+													? 'font-semibold text-[#0f7a4a]'
+													: ''
+											"
+											>{{ formatCurrency(getLineNetRate(item)) }}</bdi
+										>
 									</span>
+									<!-- Discount Badge (hide when same-item free gift is bundled on this line) -->
+									<div
+										v-if="
+											!isGwpItem(item) &&
+											!hasBundledSameItemFree(item) &&
+											item.discount_amount &&
+											item.discount_amount > 0
+										"
+										:class="[
+											'inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold border flex-shrink-0',
+											getLineSourceBadgeClass(item),
+										]"
+										:title="getLineSourceTitle(item)"
+									>
+										<svg
+											class="w-2.5 h-2.5 me-0.5"
+											fill="currentColor"
+											viewBox="0 0 20 20"
+										>
+											<path
+												fill-rule="evenodd"
+												d="M10 18a8 8 0 100-16 8 8 0 000 16zM7 9a1 1 0 000 2h6a1 1 0 100-2H7z"
+												clip-rule="evenodd"
+											/>
+										</svg>
+										<span v-if="getLineSourceShort(item)" class="me-0.5">{{
+											getLineSourceShort(item)
+										}}</span>
+										{{
+											__("{0}%", [
+												Number(getItemDiscountPercent(item)).toFixed(0),
+											])
+										}}
+									</div>
 									<span
 										v-if="item._bundledFreeQty > 0"
 										class="font-semibold text-emerald-700"
@@ -1165,7 +1252,10 @@
 									<span v-if="item.batch_no" :class="batchExpiryClass(item)">
 										{{ __("Batch {0}", [item.batch_no]) }}
 										<template v-if="batchExpiry(item)">
-											· {{ __("expires {0}", [formatDate(batchExpiry(item))]) }}
+											·
+											{{
+												__("expires {0}", [formatDate(batchExpiry(item))])
+											}}
 										</template>
 									</span>
 									<span
@@ -1203,7 +1293,10 @@
 										<span
 											class="flex items-center h-10 px-2 rounded-md bg-blue-50 border border-blue-200 text-sm font-bold text-blue-700 tabular-nums"
 										>
-											<FeatherIcon name="hash" class="w-3.5 h-3.5 me-0.5" />{{ item.quantity }}
+											<FeatherIcon
+												name="hash"
+												class="w-3.5 h-3.5 me-0.5"
+											/>{{ item.quantity }}
 										</span>
 										<button
 											type="button"
@@ -1288,23 +1381,33 @@
 													: __('Click to change unit')
 											"
 										>
-											{{ item.uom || item.stock_uom || __("Nos", null, "UOM") }}
+											{{
+												item.uom ||
+												item.stock_uom ||
+												__("Nos", null, "UOM")
+											}}
 											<FeatherIcon
 												name="chevron-down"
 												:class="[
 													'w-3.5 h-3.5 transition-transform',
-													openUomDropdown === `${item.item_code}-${item.uom}`
+													openUomDropdown ===
+													`${item.item_code}-${item.uom}`
 														? 'rotate-180'
 														: '',
 												]"
 											/>
 										</button>
 										<div
-											v-if="openUomDropdown === `${item.item_code}-${item.uom}`"
+											v-if="
+												openUomDropdown === `${item.item_code}-${item.uom}`
+											"
 											class="absolute top-full start-0 mt-0.5 bg-white border border-gray-200 rounded-md shadow-xl z-50 min-w-full overflow-hidden"
 										>
 											<button
-												v-for="uom in [item.stock_uom, ...item.item_uoms.map((u) => u.uom)]"
+												v-for="uom in [
+													item.stock_uom,
+													...item.item_uoms.map((u) => u.uom),
+												]"
 												:key="uom"
 												type="button"
 												@click="selectUom(item, uom)"
@@ -1346,7 +1449,11 @@
 											<span class="truncate">{{ savingTitle(item) }}</span>
 										</span>
 										<span class="font-bold tabular-nums flex-shrink-0">
-											{{ __("You save {0}", [formatCurrency(lineSaving(item))]) }}
+											{{
+												__("You save {0}", [
+													formatCurrency(lineSaving(item)),
+												])
+											}}
 										</span>
 									</div>
 									<div
@@ -1358,6 +1465,45 @@
 										{{ savingSource(item) }}
 									</div>
 								</div>
+
+								<!-- PN-130: price breakdown (original − discount = final, labelled by source) -->
+								<div
+									v-if="getLineBreakdownView(item)"
+									class="mt-0.5 flex items-center justify-between gap-1 text-[10px] leading-tight"
+									data-testid="line-price-breakdown"
+								>
+									<span
+										:class="[
+											'font-semibold truncate',
+											getLineSourceTextClass(item),
+										]"
+										>{{ getLineBreakdownView(item).label }}</span
+									>
+									<span class="text-gray-500 whitespace-nowrap" dir="ltr">
+										<span class="line-through">{{
+											formatCurrency(getLineBreakdownView(item).original)
+										}}</span>
+										<span class="mx-0.5">−</span>
+										<span :class="getLineSourceTextClass(item)">{{
+											formatCurrency(getLineBreakdownView(item).discount)
+										}}</span>
+										<span class="mx-0.5">=</span>
+										<strong class="text-gray-800">{{
+											formatCurrency(getLineBreakdownView(item).final)
+										}}</strong>
+									</span>
+								</div>
+								<!-- PN-130: why F&F did / did not apply on this line -->
+								<p
+									v-if="getFnfLineNoteView(item)"
+									:class="[
+										'mt-0.5 text-[10px] leading-snug',
+										fnfToneClass(getFnfLineNoteView(item).tone),
+									]"
+									data-testid="fnf-line-note"
+								>
+									{{ getFnfLineNoteView(item).text }}
+								</p>
 							</div>
 						</div>
 					</div>
@@ -1367,6 +1513,22 @@
 
 		<!-- Totals Summary -->
 		<div class="p-1.5 sm:p-2 bg-white border-t border-gray-200">
+			<!-- PN-130: Friends & Family cashier messages (applied / cap / exclusions / comparison) -->
+			<div
+				v-if="fnfCartMessages.length > 0"
+				class="mb-1.5 rounded-md border border-pink-200 bg-pink-50 px-2 py-1 flex flex-col gap-0.5"
+				role="status"
+				aria-live="polite"
+				data-testid="fnf-cart-messages"
+			>
+				<p
+					v-for="msg in fnfCartMessages"
+					:key="msg.key"
+					:class="['text-[10px] sm:text-[11px] leading-snug', fnfToneClass(msg.tone)]"
+				>
+					{{ msg.text }}
+				</p>
+			</div>
 			<!-- Summary Details -->
 			<div v-if="items.length > 0" class="mb-1.5">
 				<div class="flex items-center justify-between text-xs text-gray-600 mb-0.5">
@@ -1391,18 +1553,27 @@
 					class="flex items-center justify-between gap-2 mb-0.5 bg-emerald-50 rounded px-1.5 py-1 -mx-0.5"
 				>
 					<div class="flex items-center gap-1.5 min-w-0">
-						<FeatherIcon name="tag" class="w-3.5 h-3.5 text-emerald-700 flex-shrink-0" />
-						<span class="text-xs font-bold text-emerald-800">{{ __("Customer saves") }}</span>
+						<FeatherIcon
+							name="tag"
+							class="w-3.5 h-3.5 text-emerald-700 flex-shrink-0"
+						/>
+						<span class="text-xs font-bold text-emerald-800">{{
+							__("Customer saves")
+						}}</span>
 						<span
 							v-if="cartStore.appliedCoupon"
 							class="inline-flex items-center rounded-full border border-emerald-300 bg-white ps-2 text-[11px] font-bold text-emerald-800 min-w-0"
 						>
-							<span class="truncate" dir="ltr">{{ cartStore.appliedCoupon.code }}</span>
+							<span class="truncate" dir="ltr">{{
+								cartStore.appliedCoupon.code
+							}}</span>
 							<button
 								type="button"
 								@click="cartStore.removeDiscountFromCart()"
 								class="w-7 h-6 flex items-center justify-center hover:text-red-700"
-								:aria-label="__('Remove coupon {0}', [cartStore.appliedCoupon.code])"
+								:aria-label="
+									__('Remove coupon {0}', [cartStore.appliedCoupon.code])
+								"
 							>
 								<FeatherIcon name="x" class="w-3 h-3" />
 							</button>
@@ -1411,6 +1582,18 @@
 					<span class="text-sm font-extrabold text-emerald-700 tabular-nums" dir="ltr">
 						−{{ formatCurrency(displayDiscountAmount) }}
 					</span>
+				</div>
+				<!-- PN-130: discount split by source (F&F vs promotion vs coupon…) -->
+				<div
+					v-for="row in discountBreakdownRows"
+					:key="row.key"
+					class="flex items-center justify-between text-[10px] px-1.5 -mx-0.5 mb-0.5"
+					data-testid="discount-breakdown-row"
+				>
+					<span :class="['font-medium', row.textClass]">{{ row.label }}</span>
+					<span class="font-semibold text-gray-700 text-center min-w-[60px]"
+						>-{{ formatCurrency(row.amount) }}</span
+					>
 				</div>
 
 				<div class="flex items-center justify-between text-xs text-gray-600">
@@ -1543,6 +1726,18 @@ const log = logger.create("InvoiceCart");
 import { createResource } from "frappe-ui";
 import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 import EditItemDialog from "./EditItemDialog.vue";
+import { useLocale } from "@/composables/useLocale";
+import {
+	buildFnfCartMessages,
+	discountTotalsBySource,
+	fnfLineNote,
+	LINE_SOURCE,
+	lineBreakdown,
+	lineDiscountSource,
+	lineSourceLabel,
+	lineSourceShortLabel,
+	pickLocalizedMessage,
+} from "@/utils/friendsAndFamily";
 import {
 	getDisplayQuantity as getDisplayQuantityForLine,
 	resolvePaidQuantityFromDisplay as resolvePaidQtyForLine,
@@ -1665,7 +1860,7 @@ const {
 	getCartSortIconState,
 } = useCartSort(
 	() => props.items,
-	computed(() => settingsStore.cartLifo),
+	computed(() => settingsStore.cartLifo)
 );
 
 /**
@@ -2205,13 +2400,29 @@ function batchExpiry(item) {
 /** Amber when the batch expires within 30 days */
 function batchExpiryClass(item) {
 	const expiry = batchExpiry(item);
-	return expiry && new Date(expiry) - Date.now() < 30 * 86400000 ? "text-amber-700 font-semibold" : "";
+	return expiry && new Date(expiry) - Date.now() < 30 * 86400000
+		? "text-amber-700 font-semibold"
+		: "";
 }
 
 /** "20% off (Fairy 3 pcs)": the discount and the offer or coupon that gave it */
 // Money the customer keeps on this line, from an offer, a gift or a coupon
 function lineSaving(item) {
 	return Number.parseFloat(item?.discount_amount) || 0;
+}
+
+function isGwpItem(item) {
+	return item?.discount_source === "gwp" || Number.parseFloat(item?.gwp_free_qty) > 0;
+}
+
+function hasBundledSameItemFree(item) {
+	if (item?.is_free_item || item?._isStandaloneFreeRow) {
+		return false;
+	}
+	const bundled = Number.parseFloat(item?._bundledFreeQty) || 0;
+	if (bundled > 0) return true;
+	if ((Number.parseFloat(item?.free_qty) || 0) > 0) return true;
+	return item?.discount_source === "free_item";
 }
 
 function isGiftSaving(item) {
@@ -2311,6 +2522,145 @@ function getItemDiscountPercent(item) {
 function formatCurrency(amount) {
 	return formatCurrencyUtil(Number.parseFloat(amount || 0), props.currency);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Friends & Family (PN-130): badge, line breakdown, cashier messages
+// ─────────────────────────────────────────────────────────────────────────────
+const { locale } = useLocale();
+
+const fnfCustomerBadge = computed(() => {
+	const eligibility = cartStore.fnfEligibility;
+	if (!eligibility?.eligible) return null;
+	const pct = Number(eligibility.discountPercentage || 0);
+	const override = cartStore.fnfCouponOverride;
+	return {
+		text: __("F&F {0}%", [String(Number(pct.toFixed(2)))]),
+		muted: Boolean(override),
+		title: override
+			? __("Coupon {0} applied instead of Friends & Family", [override.code || ""])
+			: pickLocalizedMessage(eligibility.customerMessage, locale.value) ||
+			  __("Friends & Family customer"),
+	};
+});
+
+const fnfCartMessages = computed(() =>
+	buildFnfCartMessages({
+		result: cartStore.fnfResult,
+		eligibility: cartStore.fnfEligibility,
+		couponOverride: cartStore.fnfCouponOverride,
+		locale: locale.value,
+		formatAmount: formatCurrency,
+		hasItems: props.items.length > 0,
+	})
+);
+
+const SOURCE_STYLES = {
+	[LINE_SOURCE.FRIENDS_AND_FAMILY]: {
+		badge: "bg-pink-50 text-pink-700 border-pink-200",
+		text: "text-pink-700",
+	},
+	[LINE_SOURCE.COUPON]: {
+		badge: "bg-purple-50 text-purple-700 border-purple-200",
+		text: "text-purple-700",
+	},
+	[LINE_SOURCE.PROMOTION]: {
+		badge: "bg-gradient-to-r from-red-50 to-orange-50 text-red-700 border-red-200",
+		text: "text-red-600",
+	},
+	[LINE_SOURCE.MANUAL]: {
+		badge: "bg-gradient-to-r from-red-50 to-orange-50 text-red-700 border-red-200",
+		text: "text-gray-600",
+	},
+};
+
+function sourceStyle(item) {
+	return SOURCE_STYLES[lineDiscountSource(item)] || SOURCE_STYLES[LINE_SOURCE.MANUAL];
+}
+
+function getLineSourceBadgeClass(item) {
+	return sourceStyle(item).badge;
+}
+
+function getLineSourceTextClass(item) {
+	return sourceStyle(item).text;
+}
+
+function getLineSourceShort(item) {
+	return lineSourceShortLabel(lineDiscountSource(item));
+}
+
+function getLineSourceTitle(item) {
+	return lineSourceLabel(lineDiscountSource(item));
+}
+
+/** Breakdown for discounted paid lines (free / gift lines keep their own badge). */
+function getLineBreakdownView(item) {
+	if (!item || item.is_free_item || item._isStandaloneFreeRow) return null;
+	if (isGwpItem(item) || hasBundledSameItemFree(item)) return null;
+	const view = lineBreakdown(item);
+	if (
+		view.discount <= 0 ||
+		view.source === LINE_SOURCE.FREE ||
+		view.source === LINE_SOURCE.NONE
+	) {
+		return null;
+	}
+	return { ...view, label: lineSourceLabel(view.source) };
+}
+
+/** F&F reason note, only while the customer is in the program. */
+function getFnfLineNoteView(item) {
+	if (!item || item.is_free_item) return null;
+	if (!cartStore.fnfEligibility?.eligible && !cartStore.fnfResult) return null;
+	if (cartStore.fnfCouponOverride) return null;
+	return fnfLineNote(item, { locale: locale.value });
+}
+
+function fnfToneClass(tone) {
+	switch (tone) {
+		case "success":
+			return "text-pink-800 font-semibold";
+		case "warning":
+			return "text-amber-700 font-medium";
+		case "info":
+			return "text-blue-700";
+		default:
+			return "text-gray-500";
+	}
+}
+
+const discountBreakdownRows = computed(() => {
+	const totals = discountTotalsBySource(props.items);
+	const rows = [];
+	const push = (key, label, amount, textClass) => {
+		if (amount > 0.004) rows.push({ key, label, amount, textClass });
+	};
+	push(
+		LINE_SOURCE.FRIENDS_AND_FAMILY,
+		__("Friends & Family discount"),
+		totals[LINE_SOURCE.FRIENDS_AND_FAMILY],
+		"text-pink-700"
+	);
+	push(
+		LINE_SOURCE.PROMOTION,
+		__("Promotion discount"),
+		totals[LINE_SOURCE.PROMOTION],
+		"text-red-600"
+	);
+	push(LINE_SOURCE.COUPON, __("Coupon discount"), totals[LINE_SOURCE.COUPON], "text-purple-700");
+	push(LINE_SOURCE.MANUAL, __("Manual discount"), totals[LINE_SOURCE.MANUAL], "text-gray-600");
+	const header = Number.parseFloat(cartStore.additionalDiscount) || 0;
+	const coupon = cartStore.appliedCoupon;
+	push(
+		"header",
+		coupon ? __("Coupon {0}", [coupon.code || coupon.name || ""]) : __("Invoice discount"),
+		header,
+		coupon ? "text-purple-700" : "text-gray-600"
+	);
+	// A single unlabelled manual discount needs no breakdown.
+	if (rows.length === 1 && rows[0].key === LINE_SOURCE.MANUAL) return [];
+	return rows;
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Quantity Control Functions
