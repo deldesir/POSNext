@@ -94,7 +94,11 @@ jinja = {
 # --------
 fixtures = [
 	{"dt": "Role", "filters": [["role_name", "in", ["POSNext Cashier", "Nexus POS Manager"]]]},
-	{"dt": "Custom DocPerm", "filters": [["role", "in", ["POSNext Cashier", "Nexus POS Manager"]]]},
+	{
+		"dt": "Custom DocPerm",
+		"filters": [["role", "in", ["POSNext Cashier", "Nexus POS Manager", "Customer", "POS User"]]],
+	},
+	{"dt": "Role Profile", "filters": [["role_profile", "in", ["POSNext Cashier"]]]},
 ]
 
 # Installation
@@ -102,6 +106,15 @@ fixtures = [
 
 # before_install = "pos_next.install.before_install"
 after_install = "pos_next.install.after_install"
+# Version gate: stops a migrate when a companion app is too old (runs on every migrate).
+before_migrate = [
+	"pos_next.integrations.contract_gate.before_migrate",
+	# Before sync_fixtures: the Custom DocPerm fixture must not drop standard roles.
+	"pos_next.install.keep_standard_permissions",
+	"pos_next.install.preserve_standard_permissions",
+	# Clear any queued Role Profile lock left by an earlier migrate without workers running.
+	"pos_next.install.unlock_fixture_role_profiles",
+]
 after_migrate = "pos_next.install.after_migrate"
 after_sync = "pos_next.install.after_sync"
 
@@ -150,7 +163,11 @@ doc_events = {
 			"pos_next.realtime_events.emit_customer_event",
 			"pos_next.api.wallet.create_wallet_on_customer_insert",
 		],
-		"on_update": "pos_next.realtime_events.emit_customer_event",
+		"validate": "pos_next.api.email_verification.protect_email_verification_fields",
+		"on_update": [
+			"pos_next.api.email_verification.reset_email_verification_on_email_change",
+			"pos_next.realtime_events.emit_customer_event",
+		],
 		"on_trash": "pos_next.realtime_events.emit_customer_event",
 	},
 	"Sales Invoice": {
@@ -159,16 +176,21 @@ doc_events = {
 			"pos_next.api.wallet.validate_wallet_payment",
 			"pos_next.api.uom_guard.validate_conversion_factors",
 		],
-		"before_submit": "pos_next.authorization.gate.enforce_document",
+		"before_submit": [
+			"pos_next.authorization.gate.enforce_document",
+			"pos_next.api.sales_invoice_hooks.check_one_time_offers",
+		],
 		"before_cancel": "pos_next.api.sales_invoice_hooks.before_cancel",
 		"on_submit": [
 			"pos_next.realtime_events.emit_stock_update_event",
 			"pos_next.api.wallet.process_loyalty_to_wallet",
 			"pos_next.api.sales_invoice_hooks.record_one_time_offer_usage",
+			"pos_next.pos_next.doctype.pos_coupon.pos_coupon.count_usage_on_submit",
 		],
 		"on_cancel": [
 			"pos_next.realtime_events.emit_stock_update_event",
 			"pos_next.api.sales_invoice_hooks.release_one_time_offer_usage",
+			"pos_next.pos_next.doctype.pos_coupon.pos_coupon.release_usage_on_cancel",
 		],
 		"after_insert": "pos_next.realtime_events.emit_invoice_created_event",
 	},
@@ -279,6 +301,11 @@ permission_query_conditions = {
 	"Journal Entry": "pos_next.api.expenses.get_journal_entry_permission_query_conditions",
 }
 
+# POS Settings rows are per POS Profile: write only on the profiles a user works in.
+has_permission = {
+	"POS Settings": "pos_next.pos_next.doctype.pos_settings.pos_settings.has_permission",
+}
+
 # auth_hooks = [
 # 	"pos_next.auth.validate"
 # ]
@@ -299,6 +326,10 @@ pos_next_customer_prepare = []
 pos_next_customer_after_insert = []
 # Add display fields (`note`) to customer search results: fn(customers: list[dict], pos_profile)
 pos_next_customer_annotate = []
+pos_next_customer_after_update = []
+pos_next_customer_resolve_existing = []
+pos_next_email_otp_providers = ["pos_next.integrations.otp_frappe_email.get_provider"]
+pos_next_customer_benefit_providers = []
 
 
 website_route_rules = [

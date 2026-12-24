@@ -6,6 +6,7 @@ vi.mock("@/utils/apiWrapper", () => ({ call: (...args) => call(...args) }));
 vi.mock("@/utils/offline/offlineReceiptCache", () => ({ getOfflineReceiptPayload: vi.fn() }));
 vi.mock("@/utils/offline/sync", () => ({ getOfflineInvoiceByOfflineId: vi.fn() }));
 vi.mock("@/utils/offline/workerClient", () => ({ offlineWorker: {} }));
+vi.mock("@/stores/posSettings", () => ({ usePOSSettingsStore: () => ({ settings: {} }) }));
 vi.mock("@/utils/offline", () => ({ isOffline: () => false, getCachedItem: vi.fn() }));
 vi.mock("@/utils/qzTray", () => ({
 	printHTML: (...args) => printHTML(...args),

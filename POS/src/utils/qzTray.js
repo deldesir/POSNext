@@ -235,13 +235,13 @@ export async function printHTML(html, printerName, options = {}) {
 	if (!qz.websocket.isActive()) {
 		const ok = await connect();
 		if (!ok) {
-			throw new Error("QZ Tray is not available");
+			throw new Error(__("QZ Tray is not available"));
 		}
 	}
 
 	const printer = printerName || getSavedPrinterName();
 	if (!printer) {
-		throw new Error("No printer selected. Please select a printer in POS Settings.");
+		throw new Error(__("No printer selected. Please select a printer in POS Settings."));
 	}
 
 	const config = qz.configs.create(printer, {
@@ -282,12 +282,12 @@ export async function printHTML(html, printerName, options = {}) {
 export async function printRawCommands(rawData, printerName = null) {
 	const printer = printerName || getSavedPrinterName();
 	if (!printer) {
-		throw new Error("No printer selected. Please select a printer in POS Settings.");
+		throw new Error(__("No printer selected. Please select a printer in POS Settings."));
 	}
 
 	const connected = await connect();
 	if (!connected) {
-		throw new Error("Could not connect to QZ Tray.");
+		throw new Error(__("Could not connect to QZ Tray."));
 	}
 
 	const config = qz.configs.create(printer);

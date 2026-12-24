@@ -646,7 +646,11 @@
 											<NumberField
 												v-model="settings.max_discount_allowed"
 												:label="__('Max Discount (%)')"
-												:description="__('Maximum discount per item')"
+												:description="
+													__(
+														'Maximum discount percentage allowed (0 = unlimited)'
+													)
+												"
 												:min="0"
 												:max="100"
 											/>
@@ -727,7 +731,20 @@
 											<CheckboxField
 												v-model="settings.cart_lifo"
 												:label="__('LIFO Cart Order (Newest on Top)')"
-												:description="__('Show the most recently added item at the top of the cart instead of the bottom.')"
+												:description="
+													__(
+														'Show the most recently added item at the top of the cart instead of the bottom.'
+													)
+												"
+											/>
+											<CheckboxField
+												v-model="settings.print_multiple_sales_persons"
+												:label="__('Print Multiple Sales Persons')"
+												:description="
+													__(
+														'Print all sales persons on the receipt when an invoice has more than one. When off, receipts with multiple sales persons do not show them (a single sales person always prints).'
+													)
+												"
 											/>
 											<CheckboxField
 												v-model="settings.silent_print"
@@ -1204,10 +1221,11 @@ const settings = ref({
 	allow_user_to_edit_item_discount: 1,
 	allow_user_to_edit_rate: 0,
 	allow_credit_sale: 0,
-	allow_return: 0,
+	allow_return: 1,
 	allow_write_off_change: 0,
 	allow_partial_payment: 0,
 	silent_print: 0,
+	print_multiple_sales_persons: 0,
 	allow_negative_stock: 0,
 	tax_inclusive: 0,
 	cart_lifo: 0,

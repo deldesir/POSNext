@@ -163,3 +163,25 @@ class TestPOSSettingsNeverWritesStockSettings(unittest.TestCase):
 			settings = module.with_global_negative_stock_flag({"allow_negative_stock": 1})
 		self.assertEqual(settings["_global_allow_negative_stock"], 1)
 		db.get_single_value.assert_called_once_with("Stock Settings", "allow_negative_stock")
+
+
+class TestStockRefusal(unittest.TestCase):
+	def test_the_cashier_reads_the_item_what_was_asked_and_what_is_left(self):
+		errors = [
+			{"item_code": "SKU-1", "warehouse": "Stores - X", "requested_qty": 24.0, "available_qty": 5.0},
+			{"item_code": "SKU-2", "warehouse": "Stores - X", "requested_qty": 1.5, "available_qty": -2.0},
+		]
+		names = {"SKU-1": ("Soap", "Unit"), "SKU-2": ("Rice", "Kg")}
+		with (
+			patch.object(invoices, "_", side_effect=lambda text: text),
+			patch.object(invoices.frappe, "get_cached_value", side_effect=lambda _dt, name, _f: names[name]),
+			patch.object(invoices.frappe, "throw") as throw,
+		):
+			invoices._refuse_for_stock(errors)
+		self.assertEqual(
+			throw.call_args.args,
+			(
+				"Soap: 24 Unit asked for, 5 left in Stores - X.<br>Rice: 1.5 Kg asked for, -2 left in Stores - X.",
+				invoices.NegativeStockError,
+			),
+		)

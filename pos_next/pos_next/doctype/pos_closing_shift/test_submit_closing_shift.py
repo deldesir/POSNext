@@ -89,6 +89,7 @@ class TestSubmitClosingShift(unittest.TestCase):
 			patch.object(pcs.frappe, "db", self.db),
 			patch.object(pcs.frappe, "session", MagicMock(user="cashier@example.com")),
 			patch.object(pcs.frappe, "get_roles", return_value=["POSNext Cashier"]),
+			patch.object(pcs, "ensure_desk_user", return_value="cashier@example.com"),
 			patch.object(
 				pcs.frappe, "throw", side_effect=lambda msg, *a, **k: (_ for _ in ()).throw(ValueError(msg))
 			),
@@ -120,8 +121,8 @@ class TestSubmitClosingShift(unittest.TestCase):
 		self.assertEqual(name, "POSA-CS-26-0000007")
 		rebuild = self.mocks["make_closing_shift_from_opening"]
 		rebuild.assert_called_once()
-		self.assertEqual(json.loads(rebuild.call_args.args[0])["name"], OPENING)
-		# The opening shift row is locked before anything else is read.
+		self.assertEqual(rebuild.call_args.args[0], self.opening.name)
+		# The opening shift row is locked before the figures are read.
 		self.db.get_value.assert_called_once_with("POS Opening Shift", OPENING, "status", for_update=True)
 		# Built from the server's figures with the cashier's count on top, in the
 		# text form the dialog used to send back.
@@ -161,8 +162,20 @@ class TestSubmitClosingShift(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			pcs.submit_closing_shift(json.dumps(self._client()))
 		self.mocks["make_closing_shift_from_opening"].assert_not_called()
-		with patch.object(pcs.frappe, "get_roles", return_value=["Nexus POS Manager"]):
-			self.assertEqual(pcs.submit_closing_shift(json.dumps(self._client())), "POSA-CS-26-0000007")
+		for role in ("Nexus POS Manager", "System Manager"):
+			with self.subTest(role), patch.object(pcs.frappe, "get_roles", return_value=[role]):
+				self.assertEqual(pcs.submit_closing_shift(json.dumps(self._client())), "POSA-CS-26-0000007")
+
+	def test_only_a_closing_shift_can_be_submitted_here(self):
+		with self.assertRaises(ValueError):
+			pcs.submit_closing_shift(json.dumps({**self._client(), "doctype": "Sales Invoice"}))
+		self.mocks["make_closing_shift_from_opening"].assert_not_called()
+
+	def test_the_drafts_listed_for_the_cashier_are_not_saved(self):
+		self.fresh.update(open_drafts=[{"name": "ACC-SINV-1"}], open_drafts_deleted_on_close=True)
+		pcs.submit_closing_shift(json.dumps(self._client()))
+		built_from = self.mocks["get_doc"].call_args.args[0]
+		self.assertFalse({"open_drafts", "open_drafts_deleted_on_close"} & set(built_from))
 
 	def test_missing_or_malformed_payloads_are_refused(self):
 		with self.assertRaises(ValueError):

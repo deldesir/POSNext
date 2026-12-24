@@ -8,12 +8,11 @@ Handles wallet payments that require party information for Receivable accounts.
 """
 
 import frappe
-from frappe import _
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
 from erpnext.accounts.utils import get_account_currency
+from erpnext.controllers.taxes_and_totals import calculate_taxes_and_totals
+from frappe import _
 from frappe.utils import cint, flt
-
-
 
 
 def _get_post_change_gl_entries_setting():
@@ -61,9 +60,7 @@ def _resolve_pos_customer(invoice_doc):
 		if frappe.db.exists("Customer", customer):
 			return customer
 		frappe.throw(
-			_("Customer {0} does not exist. Please select a valid customer.").format(
-				frappe.bold(customer)
-			),
+			_("Customer {0} does not exist. Please select a valid customer.").format(frappe.bold(customer)),
 			title=_("Invalid Customer"),
 		)
 
@@ -121,6 +118,26 @@ def _wrap_pos_service():
 
 
 _wrap_pos_service()
+class _ReturnPayableTotals(calculate_taxes_and_totals):
+	"""ERPNext's totals, with a POS return's rounded total set to ``-payable``."""
+
+	def __init__(self, doc, payable):
+		self.pos_return_payable = payable
+		super().__init__(doc)
+
+	def set_rounded_total(self):
+		from pos_next.api.invoices import return_target_is_rounding
+
+		super().set_rounded_total()
+		if self.doc.is_rounded_total_disabled():
+			return
+		if not return_target_is_rounding(self.doc, self.pos_return_payable):
+			return
+		self.doc.rounded_total = -flt(self.pos_return_payable, self.doc.precision("rounded_total"))
+		self.doc.rounding_adjustment = flt(
+			self.doc.rounded_total - self.doc.grand_total, self.doc.precision("rounding_adjustment")
+		)
+		self._set_in_company_currency(self.doc, ["rounding_adjustment", "rounded_total"])
 
 
 class CustomSalesInvoice(SalesInvoice):
@@ -132,14 +149,51 @@ class CustomSalesInvoice(SalesInvoice):
 	for wallet payment methods marked with is_wallet_payment.
 	"""
 
+	@frappe.whitelist()
+	def set_missing_values(self, for_validate=False):
+		"""Skip the one validate pass that repeats update_invoice's explicit pass.
+
+		update_invoice fills item details (set_missing_values) and then saves, and
+		save() runs validate, which does the very same lookup again on the same
+		unchanged document: ~100 item-detail lookups per 100-line cart, done while
+		the naming-series lock is held. ``pos_missing_values_done`` is set by
+		update_invoice right after its explicit pass and consumed here, so only
+		that one repeat is skipped. Any other caller (including the submit-time
+		validate, which re-reads items from the client) still runs it in full.
+		"""
+		if for_validate and self.flags.get("pos_missing_values_done"):
+			self.flags.pos_missing_values_done = False
+			return None
+		return super().set_missing_values(for_validate)
+
 	def validate(self):
 		if cint(self.is_pos):
 			self._ensure_pos_customer()
+			self._stamp_customer_on_items()
+			self._payments_as_erpnext_stores_them()
 		super().validate()
-		# debit_to is set in ERPNext validate (set_missing_values / validate_debit_to_acc);
-		# POS clients do not send it, so this must run after super().
+
+	def before_save(self):
+		super().before_save()  # ERPNext sets each payment row's account here
+		# debit_to (set in validate) and the payment accounts are both final now: check what will be posted
 		if cint(self.is_pos):
 			self._validate_pos_payment_accounts()
+
+	def calculate_taxes_and_totals(self):
+		"""A POS return that empties its original refunds the paid remainder (Ruling 151).
+
+		ERPNext's calculator, with the return's rounded total set to
+		return_payable_target when there is one; recomputed on every pass, so it
+		holds through every save.
+		"""
+		from pos_next.api.invoices import return_payable_target
+
+		target = return_payable_target(self) if self.get("is_return") else None
+		if target is None:
+			return super().calculate_taxes_and_totals()
+		_ReturnPayableTotals(self, target)
+		self.calculate_commission()
+		self.calculate_contribution()
 
 	def calculate_contribution(self):
 		"""Use per-line Item Group commission rates when item-level SP is in play."""
@@ -193,6 +247,33 @@ class CustomSalesInvoice(SalesInvoice):
 		self.customer = customer
 		if not self.customer_name:
 			self.customer_name = frappe.db.get_value("Customer", customer, "customer_name")
+
+	def _payments_as_erpnext_stores_them(self):
+		"""Clients send money as positive amounts; a POS return stores its payments as negative ones.
+
+		ERPNext's own return builder (``make_return_doc``) turns the original positive payment into
+		``-1 * amount``, and ``verify_payment_amount_is_negative`` refuses a POS return with a positive
+		row. The direction comes from ``is_return``, so a client does not have to encode it. Everything
+		derived from the rows (paid amount, base amounts, outstanding, GL and ledger entries) is then
+		ERPNext's own calculation.
+		"""
+		if not self.is_return:
+			return
+		for payment in self.payments:
+			payment.amount = -abs(flt(payment.amount))
+
+	def _stamp_customer_on_items(self):
+		"""Put the invoice customer on every item row, when Sales Invoice Item has a Customer
+		accounting dimension, so item-level GL entries carry it.
+
+		Always overwrite: a draft re-saved with another customer would otherwise keep the previous one
+		on its rows.
+		"""
+		if not frappe.get_meta("Sales Invoice Item", cached=True).has_field("customer"):
+			return
+		for item in self.items:
+			if item.get("customer") != self.customer:
+				item.customer = self.customer
 
 	def make_pos_gl_entries(self, gl_entries):
 		"""
@@ -365,4 +446,3 @@ class CustomSalesInvoice(SalesInvoice):
 				continue
 			if tracking.has_batch_no or tracking.has_serial_no:
 				pi.use_serial_batch_fields = 1
-

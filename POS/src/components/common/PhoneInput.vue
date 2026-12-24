@@ -101,7 +101,7 @@ const isValid = computed(() => {
 const errorMessage = computed(() => {
 	if (!phoneNumber.value) return "";
 	if (!isValid.value) {
-		return "Please enter a valid phone number (7-15 digits)";
+		return __("Please enter a valid phone number (7-15 digits)");
 	}
 	return "";
 });
