@@ -1575,7 +1575,6 @@
 "This gift card has already been used","Cette carte-cadeau a déjà été utilisée",""
 "At least one payment is required","Au moins un paiement est obligatoire",""
 "Cannot add payment to cancelled invoice","Impossible d'ajouter un paiement à une facture annulée",""
-"Could not determine payment account for {0}. Please specify payment_account parameter.","Impossible de déterminer le compte de paiement pour {0}. Veuillez préciser le paramètre payment_account.",""
 "Failed to create payment entry: {0}","Impossible de créer l'écriture de paiement : {0}",""
 "Failed to create payment entry: {0}. All changes have been rolled back.","Impossible de créer l'écriture de paiement : {0}. Toutes les modifications ont été annulées.",""
 "Invalid invoice name provided","Nom de facture non valide",""

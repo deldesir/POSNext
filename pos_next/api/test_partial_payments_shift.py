@@ -57,3 +57,32 @@ class TestReceiptShiftResolution(unittest.TestCase):
 		self.db.has_column.return_value = False
 		self.assertFalse(pp._shift_field_available())
 		self.db.has_column.assert_called_with("Payment Entry", "posa_pos_opening_shift")
+
+
+class TestLaterPaymentAccount(unittest.TestCase):
+	"""A payment taken after the sale lands on the account checkout uses, whatever the cashier may read of it."""
+
+	def test_the_account_is_looked_up_as_checkout_does(self):
+		invoice = MagicMock(docstatus=1, outstanding_amount=100, posting_date="2026-12-01", company="NM")
+		entry = MagicMock()
+		entry.name = "ACC-PAY-1"
+		with (
+			patch.object(pp.frappe, "db", MagicMock()),
+			patch.object(pp.frappe, "get_doc", return_value=invoice),
+			patch.object(pp, "_", side_effect=lambda msg: msg),
+			patch.object(pp, "resolve_pos_opening_shift", return_value=None),
+			patch.object(pp, "write_off_receipt_remainder"),
+			patch("pos_next.api.invoices.get_payment_account", return_value={"account": "1110 - Cash - NM"}) as lookup,
+			patch(
+				"erpnext.accounts.doctype.sales_invoice.sales_invoice.get_bank_cash_account",
+				side_effect=PermissionError("Mode of Payment"),
+			),
+			patch(
+				"erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry", return_value=entry
+			) as made,
+		):
+			self.assertEqual(
+				pp.create_payment_entry("ACC-SINV-1", 40, "Cash", posting_date="2026-12-02"), "ACC-PAY-1"
+			)
+		lookup.assert_called_once_with("Cash", "NM")
+		self.assertEqual(made.call_args.kwargs["bank_account"], "1110 - Cash - NM")
