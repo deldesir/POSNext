@@ -515,7 +515,7 @@ export async function printInvoice(invoiceData, printFormat = null, letterhead =
 			const printUrl = withSubpath(`/printview?${params.toString()}`);
 			const printWindow = window.open(printUrl, "_blank", "width=800,height=600");
 		if (!printWindow) {
-			throw new Error("Popup blocked — check your browser settings.");
+			throw new Error(__("Popup blocked — check your browser settings."));
 		}
 		return true;
 	} catch (error) {
@@ -553,7 +553,7 @@ export async function printInvoiceByName(invoiceName, printFormat = null, letter
 	const invoiceDoc = await call("pos_next.api.invoices.get_invoice", {
 		invoice_name: invoiceName,
 	});
-	if (!invoiceDoc) throw new Error("Invoice not found");
+	if (!invoiceDoc) throw new Error(__("Invoice not found"));
 
 	const settings = await resolvePrintSettings(invoiceDoc.pos_profile, printFormat, letterhead);
 	return printInvoice(invoiceDoc, settings.printFormat, settings.letterhead);

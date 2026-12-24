@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("frappe-ui", () => ({ call: vi.fn() }));
+globalThis.__ = (text, args = []) => text.replace(/{(\d+)}/g, (_, n) => args[n]);
 
 import {
 	checkStockAvailability,
@@ -83,8 +84,8 @@ describe("checkStockAvailability — Iphone 17 + free Aqua Water", () => {
 		const requested = getCartStockQtyForItem(CART, "Iphone 17") + rowStockQty(IPHONE, 1);
 		const check = checkStockAvailability(IPHONE, requested, "Cairo - BPD");
 		expect(check.available).toBe(false);
-		expect(check.error).toContain("You requested 7 units");
-		expect(check.error).toContain("only 6 units available");
+		expect(check.error).toContain("You requested 7,");
+		expect(check.error).toContain("only 6 are available");
 	});
 
 	it("does not double-count remaining grid stock against qty already in the cart", () => {

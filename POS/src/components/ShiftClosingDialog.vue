@@ -1448,7 +1448,7 @@ async function loadClosingData() {
 	} catch (error) {
 		console.error("Error loading closing data:", error);
 		errorMessage.value =
-			"Unable to load shift data. Please check your connection and try again.";
+			__("Unable to load shift data. Please check your connection and try again.");
 	}
 }
 
@@ -1534,7 +1534,7 @@ async function submitClosing() {
 			return;
 		}
 		console.error("Error submitting closing shift:", error);
-		errorMessage.value = "Failed to close shift. Please verify all amounts and try again.";
+		errorMessage.value = __("Failed to close shift. Please verify all amounts and try again.");
 	}
 }
 
@@ -1579,12 +1579,12 @@ const isInEntryMode = computed(() => hideExpectedAmount.value && !showSuccessRep
 
 const reconciliationMessage = computed(() => {
 	if (isInEntryMode.value) {
-		return "Enter the actual counted amounts for each payment method";
+		return __("Enter the actual counted amounts for each payment method");
 	}
 	if (showSuccessReport.value && hideExpectedAmount.value) {
-		return "Shift closed successfully - Review the final reconciliation below";
+		return __("Shift closed successfully - Review the final reconciliation below");
 	}
-	return "Count your cash and enter actual amounts below";
+	return __("Count your cash and enter actual amounts below");
 });
 
 // Computed properties for real-time recalculation

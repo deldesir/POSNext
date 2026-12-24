@@ -1016,7 +1016,7 @@ export function useInvoice() {
 		}
 
 		if (remainingCreditToAllocate > 0.01) {
-			throw new Error("Unable to allocate the selected customer credit");
+			throw new Error(__("Unable to allocate the selected customer credit"));
 		}
 
 		return {
@@ -1526,7 +1526,7 @@ export function useInvoice() {
 
 							// Create a detailed error object
 							const detailedError = new Error(
-								resourceError.message || "Invoice submission failed"
+								resourceError.message || __("Invoice submission failed")
 							);
 							detailedError.exc_type = resourceError.exc_type;
 							detailedError._server_messages = resourceError._server_messages;

@@ -489,7 +489,7 @@ function getPaymentSourceLabel(source) {
 		case "POS Payment Entry":
 			return "POS";
 		case "Payment Entry":
-			return "Back Office";
+			return __("Back Office");
 		default:
 			return source;
 	}
