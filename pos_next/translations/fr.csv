@@ -2388,3 +2388,4 @@
 "Offline Offer Validity must be at least 1 hour","La validité des offres hors ligne doit être d'au moins 1 heure",""
 "Unknown verification provider: {0}","Service de vérification inconnu : {0}",""
 "You don't have permission to view shift reports","Vous n'avez pas l'autorisation de voir les rapports de session",""
+"{0}: {1} {2} asked for, {3} left in {4}.","{0} : {1} {2} demandés, {3} restants dans {4}.",""

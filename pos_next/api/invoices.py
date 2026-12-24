@@ -11,6 +11,7 @@ from functools import lru_cache
 import frappe
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import get_bank_cash_account
 from erpnext.stock.doctype.batch.batch import get_batch_no, get_batch_qty
+from erpnext.stock.stock_ledger import NegativeStockError
 from frappe import _
 from frappe.utils import (
 	cint,
@@ -3393,7 +3394,30 @@ def _validate_stock_on_invoice(invoice_doc):
 
 	# Throw error if stock insufficient and blocking is enabled
 	if errors and _should_block(invoice_doc.pos_profile):
-		frappe.throw(frappe.as_json({"errors": errors}), frappe.ValidationError)
+		_refuse_for_stock(errors)
+
+
+def _refuse_for_stock(errors):
+	"""Refuse the sale in words the cashier can act on: each item, what was asked, what is left."""
+
+	def quantity(value):
+		return f"{flt(value):.3f}".rstrip("0").rstrip(".")
+
+	lines = []
+	for error in errors:
+		item_name, stock_uom = frappe.get_cached_value(
+			"Item", error["item_code"], ["item_name", "stock_uom"]
+		)
+		lines.append(
+			_("{0}: {1} {2} asked for, {3} left in {4}.").format(
+				item_name,
+				quantity(error["requested_qty"]),
+				stock_uom,
+				quantity(error["available_qty"]),
+				error["warehouse"],
+			)
+		)
+	frappe.throw("<br>".join(lines), NegativeStockError, title=_("Insufficient Stock"))
 
 
 def _auto_set_return_batches(invoice_doc):
@@ -4160,7 +4184,7 @@ def _update_invoice(data: str | dict, offline_sync: bool = False, submitting: bo
 				if stock_items:
 					errors = _collect_stock_errors(stock_items)
 					if errors:
-						frappe.throw(frappe.as_json({"errors": errors}), frappe.ValidationError)
+						_refuse_for_stock(errors)
 
 		# Resolve item-level + invoice-level sales persons into sales_team.
 		# Use only the cashier payload team — never the (possibly rebuilt) doc.sales_team.

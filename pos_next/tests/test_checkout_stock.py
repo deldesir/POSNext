@@ -1,11 +1,12 @@
 # Copyright (c) 2026, BrainWise and contributors
 # For license information, please see license.txt
 
-"""Stock at checkout is ERPNext's job: POS Next has no stock check of its own.
+"""Stock at checkout, sold through the real endpoints and read back from the ledgers.
 
-A sale that would take stock below zero is refused by ERPNext when it posts the stock ledger on
-submit (``NegativeStockError``), unless Stock Settings or the Item allow negative stock. These tests
-sell real stock through the real endpoints and read the ledgers back.
+POS Next refuses a sale past the available stock when the till saves it, so nothing is posted
+and no draft is left (``invoices._should_block``). With Stock Settings allowing negative stock,
+a till sells past zero when its own POS Settings opted in, and an Item that allows negative
+stock is sold past zero on every till.
 """
 
 import json
@@ -51,13 +52,11 @@ class TestCheckoutStock(_SubmitPathBase):
 		return invoices.submit_invoice(invoice=json.dumps(draft), data="{}")
 
 	def _refused(self, qty):
-		"""Try to sell ``qty``; return the draft's name after the rollback a failed request gets."""
-		draft = invoices.update_invoice(json.dumps(self._cart(qty)))
-		frappe.db.savepoint("stock_test")
+		"""Try to sell ``qty``: refused before anything is saved."""
+		drafts = frappe.db.count("Sales Invoice")
 		with self.assertRaises(NegativeStockError):
-			invoices.submit_invoice(invoice=json.dumps(draft), data="{}")
-		frappe.db.rollback(save_point="stock_test")
-		return draft["name"]
+			invoices.update_invoice(json.dumps(self._cart(qty)))
+		self.assertEqual(frappe.db.count("Sales Invoice"), drafts)
 
 	def test_a_sale_within_stock_posts_stock_and_balanced_accounts(self):
 		item_code = self.items[0].name
@@ -71,16 +70,29 @@ class TestCheckoutStock(_SubmitPathBase):
 		self.assertEqual([(row[0], row[2]) for row in fp["sle"]], [(item_code, -3)])
 		self.assertAlmostEqual(sum(row[1] for row in fp["gl"]), sum(row[2] for row in fp["gl"]), places=2)
 
-	def test_selling_more_than_the_stock_is_refused_by_erpnext_and_posts_nothing(self):
+	def test_selling_more_than_the_stock_is_refused_and_saves_nothing(self):
 		item_code = self.items[0].name
 		before = self._stock(item_code)
 
-		name = self._refused(before + 1)
+		self._refused(before + 1)
 
-		self.assertEqual(frappe.db.get_value("Sales Invoice", name, "docstatus"), 0)
 		self.assertEqual(self._stock(item_code), before)
+
+	def test_stock_sold_since_the_draft_was_saved_refuses_the_submit(self):
+		item_code = self.items[0].name
+		before = self._stock(item_code)
+		draft = invoices.update_invoice(json.dumps(self._cart(before)))
+		self._sell(1)
+
+		frappe.db.savepoint("stock_test")
+		with self.assertRaises(NegativeStockError):
+			invoices.submit_invoice(invoice=json.dumps(draft, default=str), data="{}")
+		frappe.db.rollback(save_point="stock_test")
+
+		self.assertEqual(frappe.db.get_value("Sales Invoice", draft["name"], "docstatus"), 0)
+		self.assertEqual(self._stock(item_code), before - 1)
 		for ledger in ("Stock Ledger Entry", "GL Entry"):
-			self.assertFalse(frappe.db.exists(ledger, {"voucher_no": name}), ledger)
+			self.assertFalse(frappe.db.exists(ledger, {"voucher_no": draft["name"]}), ledger)
 
 	def test_two_lines_of_one_item_are_refused_when_together_they_exceed_the_stock(self):
 		item_code = self.items[0].name
@@ -88,12 +100,9 @@ class TestCheckoutStock(_SubmitPathBase):
 		cart = self._cart(before)
 		cart["items"].append({**cart["items"][0], "qty": 1})
 		cart["payments"][0]["amount"] = (before + 1) * cart["items"][0]["rate"]
-		draft = invoices.update_invoice(json.dumps(cart))
 
-		frappe.db.savepoint("stock_test")
 		with self.assertRaises(NegativeStockError):
-			invoices.submit_invoice(invoice=json.dumps(draft), data="{}")
-		frappe.db.rollback(save_point="stock_test")
+			invoices.update_invoice(json.dumps(cart))
 
 		self.assertEqual(self._stock(item_code), before)
 
@@ -110,8 +119,8 @@ class TestCheckoutStock(_SubmitPathBase):
 		self.assertEqual(self._stock(item_code), before)
 
 	def test_the_profile_switch_alone_never_allowed_negative_stock(self):
-		# posa_block_sale_beyond_available_qty = 0 only ever skipped POS Next's own check;
-		# ERPNext still refuses while Stock Settings does not allow negative stock.
+		# posa_block_sale_beyond_available_qty = 0 counts only while the company allows
+		# negative stock in Stock Settings.
 		frappe.db.set_value("POS Profile", self.profile.name, "posa_block_sale_beyond_available_qty", 0)
 
 		self._refused(self._stock(self.items[0].name) + 1)
@@ -120,8 +129,8 @@ class TestCheckoutStock(_SubmitPathBase):
 		item_code = self.items[0].name
 		before = self._stock(item_code)
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
-		# this fork's rule (pos_next.api.stock_gate): the company's permission reaches a till only when
-		# its POS Settings opted in; TestTillOptIn covers the till that did not
+		# the company's permission reaches a till only when its POS Settings opted in;
+		# TestTillOptIn covers the till that did not
 		_opt_the_till_in(self.profile.name, 1)
 
 		result = self._sell(before + 1)
@@ -154,8 +163,8 @@ def _opt_the_till_in(profile, value):
 
 
 class TestTillOptIn(_SubmitPathBase):
-	"""The till's rule (pos_next.api.stock_gate): when the company allows negative stock, only a till
-	whose POS Settings opted in sells past zero; the others are refused before anything is posted."""
+	"""When the company allows negative stock, only a till whose POS Settings opted in sells past zero;
+	the others are refused before anything is saved."""
 
 	def setUp(self):
 		super().setUp()
@@ -192,7 +201,7 @@ class TestTillOptIn(_SubmitPathBase):
 		_opt_the_till_in(self.profile.name, 0)
 
 		frappe.db.savepoint("till_test")
-		with self.assertRaises(frappe.ValidationError):
+		with self.assertRaises(NegativeStockError):
 			self._sell(before + 1)
 		frappe.db.rollback(save_point="till_test")
 
