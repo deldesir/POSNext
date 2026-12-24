@@ -482,20 +482,16 @@ def create_payment_entry(
 	# Save and submit with proper error handling
 	try:
 		from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
-		from erpnext.accounts.doctype.sales_invoice.sales_invoice import get_bank_cash_account
+
+		from pos_next.api.invoices import get_payment_account
 
 		if payment_account:
 			if not frappe.db.exists("Account", payment_account):
 				frappe.throw(_("Payment account {0} does not exist").format(payment_account))
 		else:
-			account_info = get_bank_cash_account(mode_of_payment, invoice.company)
-			if not account_info or not account_info.get("account"):
-				frappe.throw(
-					_(
-						"Could not determine payment account for {0}. Please specify payment_account parameter."
-					).format(mode_of_payment)
-				)
-			payment_account = account_info.get("account")
+			# The account checkout uses. ERPNext's own lookup asks for a permission on
+			# Mode of Payment that a cashier does not need for the sale itself.
+			payment_account = get_payment_account(mode_of_payment, invoice.company)["account"]
 
 		pe = get_payment_entry(
 			"Sales Invoice",
