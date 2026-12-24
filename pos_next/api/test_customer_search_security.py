@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import unittest
 from unittest.mock import patch
 
 import frappe
@@ -207,7 +208,7 @@ class TestCustomerSearchSecurity(FrappeTestCase):
 			self.assertEqual(result["name"], "CUST-001")
 
 
-class TestCustomerSearchInside(FrappeTestCase):
+class TestCustomerSearchInside(unittest.TestCase):
 	"""The search finds a term inside a name, and in the label an optional app adds."""
 
 	def search(self, term, limit=20, hooks=(), inside=(), everyone=(), prefix=()):
