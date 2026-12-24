@@ -130,6 +130,7 @@
 import { FeatherIcon } from "frappe-ui";
 import { onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import { applyBootstrapSettings } from "@/utils/bootstrapSettings";
 import { canLogin, currentLoginEnv } from "@/utils/secureLogin";
 import ShiftOpeningDialog from "../components/ShiftOpeningDialog.vue";
 import { session } from "../data/session";
@@ -202,6 +203,10 @@ watch(
 			} catch (error) {
 				log.error("Failed to initialize CSRF token after login:", error);
 			}
+
+			// The site's settings (number format, precision, receipt options), as a
+			// page load gets them. Not awaited: amounts follow when they arrive.
+			applyBootstrapSettings();
 
 			// Cache password hash for offline session unlock
 			await cachePasswordHashFromLogin(loginForm.password);

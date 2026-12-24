@@ -60,6 +60,18 @@ const sale = {
 };
 
 describe("buildReceiptHTML", () => {
+	it("prints quantities and amounts with the site's marks", async () => {
+		const { initPrecision } = await import("../currency");
+		initPrecision({ currency: 2, float: 3, number_format: "# ###,##" });
+		try {
+			const receipt = text(buildReceiptHTML({ ...sale, items: [{ ...sale.items[0], qty: 2.5 }] }));
+			expect(receipt).toContain("2,5 × 850,00");
+			expect(receipt).toContain("8 525,08");
+		} finally {
+			initPrecision({ currency: 2, float: 3, number_format: null });
+		}
+	});
+
 	it("hides the UOM unless Print UOM after Quantity is on", () => {
 		expect(text(buildReceiptHTML(sale))).toContain("5 × 850.00 4,250.00");
 

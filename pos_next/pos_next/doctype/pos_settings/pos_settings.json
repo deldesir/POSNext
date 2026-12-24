@@ -108,7 +108,7 @@
    "label": "Localization"
   },
   {
-   "description": "Select languages available in the POS language switcher. If empty, defaults to English and Arabic.",
+   "description": "Select languages available in the POS language switcher. If empty: English, Arabic, the site's language and its users' languages.",
    "fieldname": "allowed_locales",
    "fieldtype": "Table MultiSelect",
    "label": "Allowed Languages",
@@ -624,7 +624,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-11 21:14:58.887957",
+ "modified": "2026-12-13 23:10:00.000000",
  "modified_by": "Administrator",
  "module": "POS Next",
  "name": "POS Settings",

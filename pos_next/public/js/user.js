@@ -35,7 +35,7 @@ frappe.ui.form.on("User", {
 function show_pin_dialog(frm, has_pin, is_self, pin_length, strict_pin_enforced) {
 	const needs_current = has_pin && is_self;
 	const strictness_hint = strict_pin_enforced
-		? __("Avoid repeated digits and simple sequences. ")
+		? `${__("Avoid repeated digits and simple sequences.")} `
 		: "";
 
 	const dialog = new frappe.ui.Dialog({

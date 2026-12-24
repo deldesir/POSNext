@@ -10,7 +10,16 @@ export const shiftState = ref({
 	_initialElapsedMs: 0,
 	/** Local timestamp (Date.now()) when shift data was received */
 	_receivedAt: 0,
+	/** The server's clock when it answered, as the server wrote it */
+	_serverNow: null,
 });
+
+/**
+ * The shift the cashier chose to resume in the opening dialog. Read once by
+ * the sale screen, so the choice made at login is not asked again there;
+ * forgotten once the till is set up and on sign-out, and a reload asks again.
+ */
+export const resumedShiftName = ref(null);
 
 export function useShift() {
 	// Check for existing open shift
@@ -36,6 +45,7 @@ export function useShift() {
 					isOpen: true,
 					_initialElapsedMs: initialElapsedMs,
 					_receivedAt: Date.now(),
+					_serverNow: data.server_now || null,
 				};
 				// Store in localStorage for offline support
 				localStorage.setItem(
@@ -54,6 +64,7 @@ export function useShift() {
 					isOpen: false,
 					_initialElapsedMs: 0,
 					_receivedAt: 0,
+					_serverNow: null,
 				};
 				localStorage.removeItem("pos_shift_data");
 			}
@@ -72,6 +83,8 @@ export function useShift() {
 						isOpen: true,
 						_initialElapsedMs: data._initialElapsedMs || 0,
 						_receivedAt: data._receivedAt || Date.now(),
+						_serverNow: data.server_now || null,
+						_fromCache: true,
 					};
 				} catch (e) {
 					console.error("Error parsing cached shift data:", e);
@@ -104,6 +117,7 @@ export function useShift() {
 				isOpen: true,
 				_initialElapsedMs: 0,
 				_receivedAt: Date.now(),
+				_serverNow: null,
 			};
 			// Store in localStorage
 			localStorage.setItem(
@@ -143,6 +157,7 @@ export function useShift() {
 				isOpen: false,
 				_initialElapsedMs: 0,
 				_receivedAt: 0,
+				_serverNow: null,
 			};
 			localStorage.removeItem("pos_shift_data");
 		},
@@ -160,6 +175,7 @@ export function useShift() {
 	return {
 		// State
 		shiftState,
+		resumedShiftName,
 		hasOpenShift,
 		currentShift,
 		currentProfile,

@@ -7,6 +7,8 @@
  * - Commercial Rounding: Rounds .5 away from zero
  */
 
+import { ref } from "vue";
+
 // =============================================================================
 // Settings (initialized from bootstrap)
 // =============================================================================
@@ -18,16 +20,70 @@ let settings = {
 	number_format: "#,###.##",
 };
 
-/** Initialize settings from bootstrap data */
+/**
+ * Grouping and decimal marks of ERPNext's number formats with decimals
+ * (System Settings), as frappe's own number_format_info gives them. A space
+ * that groups digits is written as a no-break space, so an amount never wraps.
+ * The two formats without decimals ("#.###", "#,###") are left to the language.
+ */
+const NUMBER_FORMAT_MARKS = new Map([
+	["#,###.##", [",", "."]],
+	["#.###,##", [".", ","]],
+	["# ###.##", ["\u00A0", "."]],
+	["# ###,##", ["\u00A0", ","]],
+	["#'###.##", ["'", "."]],
+	["#, ###.##", [",\u00A0", "."]],
+	["#,##,###.##", [",", "."]],
+	["#,###.###", [",", "."]],
+]);
+
+const PRECISION_KEY = "pos_next_precision";
+
+/** The site's number format once the till knows it, else null */
+let siteNumberFormat = null;
+
+/**
+ * Counts the settings the till has applied. The formatters read it, so the
+ * amounts already on screen are drawn again when the bootstrap brings others.
+ */
+const settingsRevision = ref(0);
+
+/** A count of decimals the formatters can use, else the fallback */
+function decimals(value, fallback) {
+	return Number.isInteger(value) && value >= 0 && value <= 9 ? value : fallback;
+}
+
+function applyPrecision(data) {
+	const format = typeof data.number_format === "string" ? data.number_format : null;
+	settings = {
+		currency: decimals(data.currency, 2),
+		float: decimals(data.float, 3),
+		rounding_method: data.rounding_method || "Banker's Rounding",
+		number_format: format || "#,###.##",
+	};
+	siteNumberFormat = format;
+	_formatterCache.clear();
+	settingsRevision.value++;
+}
+
+/** Initialize settings from bootstrap data, and keep them for a start without the server */
 export function initPrecision(data) {
 	if (!data) return;
-	settings = {
-		currency: data.currency ?? 2,
-		float: data.float ?? 3,
-		rounding_method: data.rounding_method || "Banker's Rounding",
-		number_format: data.number_format || "#,###.##",
-	};
-	_formatterCache.clear();
+	applyPrecision(data);
+	try {
+		globalThis.localStorage?.setItem(PRECISION_KEY, JSON.stringify(data));
+	} catch {
+		// storage unavailable: the values still apply this session
+	}
+}
+
+/** The settings the server gave last, so a till started offline prints the same way */
+function rememberedPrecision() {
+	try {
+		return JSON.parse(globalThis.localStorage?.getItem(PRECISION_KEY) || "null");
+	} catch {
+		return null;
+	}
 }
 
 /** Get current settings */
@@ -109,18 +165,63 @@ export { getSymbol as getCurrencySymbol };
 
 const _formatterCache = new Map();
 
-function getFormatter(precision, locale = DEFAULT_LOCALE) {
-	const key = `${locale}:${precision}`;
+const remembered = rememberedPrecision();
+if (remembered) applyPrecision(remembered);
+
+/**
+ * Digits follow the site's number format when the till knows it, so the till,
+ * the desk and the receipts print the same marks; otherwise the language's.
+ */
+function getFormatter(minDigits, locale = DEFAULT_LOCALE, maxDigits = minDigits) {
+	settingsRevision.value; // read, so a render that formats follows the settings
+	const format = siteNumberFormat;
+	const marks = NUMBER_FORMAT_MARKS.get(format);
+	const key = `${marks ? `${format}|` : ""}${locale}:${minDigits}:${maxDigits}`;
 	if (!_formatterCache.has(key)) {
+		const options = { minimumFractionDigits: minDigits, maximumFractionDigits: maxDigits };
 		_formatterCache.set(
 			key,
-			new Intl.NumberFormat(locale, {
-				minimumFractionDigits: precision,
-				maximumFractionDigits: precision,
-			})
+			marks
+				? siteFormatter(format, marks, options, locale)
+				: new Intl.NumberFormat(locale, options)
 		);
 	}
 	return _formatterCache.get(key);
+}
+
+/** The language's own minus sign: Arabic puts a left-to-right mark before it */
+function minusSign(locale) {
+	try {
+		const parts = new Intl.NumberFormat(locale).formatToParts(-1);
+		const at = parts.findIndex((part) => part.type === "minusSign");
+		if (at < 0) return "-";
+		return parts
+			.slice(0, at + 1)
+			.map((part) => part.value)
+			.join("");
+	} catch {
+		return "-";
+	}
+}
+
+/** A formatter that prints en-US digits with the site format's own marks */
+function siteFormatter(format, [group, decimal], options, locale) {
+	// "#,##,###.##" groups the Indian way: 12,34,567.00
+	const digits = new Intl.NumberFormat(format === "#,##,###.##" ? "en-IN" : "en-US", options);
+	const swap = { group, decimal, minusSign: minusSign(locale) };
+	return {
+		format: (value) =>
+			digits
+				.formatToParts(value)
+				.map((part) => swap[part.type] ?? part.value)
+				.join(""),
+	};
+}
+
+/** Format a plain number, such as a quantity, with up to maxDigits decimals */
+export function formatNumber(value, maxDigits = 3, locale = DEFAULT_LOCALE) {
+	if (typeof value !== "number" || Number.isNaN(value)) return "";
+	return getFormatter(0, locale, maxDigits).format(value);
 }
 
 /** Format value as currency string with symbol (after the amount in Arabic: "1,234.50 ج.م") */
@@ -128,9 +229,12 @@ export function formatCurrency(value, currency = DEFAULT_CURRENCY, locale = DEFA
 	if (typeof value !== "number" || Number.isNaN(value)) return "";
 	const abs = Math.abs(value);
 	const number = getFormatter(settings.currency, locale).format(abs);
-	// LTR isolate keeps the minus sign left of the digits in RTL text
 	if (isArabic(locale)) {
-		return `${value < 0 ? `\u2066-${number}\u2069` : number} ${getSymbol(currency, locale)}`;
+		// LTR isolate keeps the minus sign left of the digits in RTL text, and
+		// keeps in order the digits a site format groups with ' or with ", "
+		const amount = value < 0 ? `-${number}` : number;
+		const isolate = value < 0 || !/^\d+(?:[.,\u00A0]\d+)*$/.test(number);
+		return `${isolate ? `\u2066${amount}\u2069` : amount} ${getSymbol(currency, locale)}`;
 	}
 	const formatted = `${getSymbol(currency, locale)} ${number}`;
 	return value < 0 ? `-${formatted}` : formatted;
@@ -138,8 +242,8 @@ export function formatCurrency(value, currency = DEFAULT_CURRENCY, locale = DEFA
 
 /** Format value as number string (no symbol) */
 export function formatCurrencyNumber(value, locale = DEFAULT_LOCALE) {
-	if (typeof value !== "number" || Number.isNaN(value)) return "0.00";
-	return getFormatter(settings.currency, locale).format(value);
+	const number = typeof value !== "number" || Number.isNaN(value) ? 0 : value;
+	return getFormatter(settings.currency, locale).format(number);
 }
 
 // =============================================================================
@@ -148,6 +252,9 @@ export function formatCurrencyNumber(value, locale = DEFAULT_LOCALE) {
 
 const DATE_OPTIONS = { day: "numeric", month: "short", year: "numeric" };
 const TIME_OPTIONS = { hour: "numeric", minute: "2-digit", hour12: true };
+// French writes the time on 24 hours: "21:15"
+const TIME_OPTIONS_24H = { hour: "2-digit", minute: "2-digit", hour12: false };
+const timeOptions = (locale) => (locale.startsWith("fr") ? TIME_OPTIONS_24H : TIME_OPTIONS);
 
 /** Parse a Date, timestamp, "YYYY-MM-DD" (local day), "HH:MM[:SS]" or Frappe datetime string */
 function toDate(value) {
@@ -167,16 +274,16 @@ export function formatDate(value, locale = DEFAULT_LOCALE) {
 	return date ? date.toLocaleDateString(locale, DATE_OPTIONS) : "";
 }
 
-/** Format 12h time: "9:15 م" / "9:15 PM" */
+/** Format time: "9:15 م" / "9:15 PM" / "21:15" in French */
 export function formatTime(value, locale = DEFAULT_LOCALE) {
 	const date = value ? toDate(value) : null;
-	return date ? date.toLocaleTimeString(locale, TIME_OPTIONS) : "";
+	return date ? date.toLocaleTimeString(locale, timeOptions(locale)) : "";
 }
 
-/** Format date and 12h time: "5 نوفمبر 2026، 9:15 م" / "Nov 5, 2026, 9:15 PM" */
+/** Format date and time: "5 نوفمبر 2026، 9:15 م" / "Nov 5, 2026, 9:15 PM" / "5 nov. 2026, 21:15" */
 export function formatDateTime(value, locale = DEFAULT_LOCALE) {
 	const date = value ? toDate(value) : null;
-	return date ? date.toLocaleString(locale, { ...DATE_OPTIONS, ...TIME_OPTIONS }) : "";
+	return date ? date.toLocaleString(locale, { ...DATE_OPTIONS, ...timeOptions(locale) }) : "";
 }
 
 /** Get CSS class for positive/negative values */

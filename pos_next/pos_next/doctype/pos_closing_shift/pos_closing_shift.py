@@ -10,7 +10,7 @@ from erpnext.accounts.doctype.pos_invoice_merge_log.pos_invoice_merge_log import
 )
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, flt
+from frappe.utils import cint, flt, format_datetime
 
 
 def get_base_value(doc, fieldname, base_fieldname=None, conversion_rate=None):
@@ -53,8 +53,8 @@ class POSClosingShift(Document):
 		if user:
 			frappe.throw(
 				_(
-					f"POS Closing Shift <strong>already exists</strong> against {frappe.bold(self.user)} between selected period"
-				),
+					"POS Closing Shift <strong>already exists</strong> against {0} between selected period"
+				).format(frappe.bold(self.user)),
 				title=_("Invalid Period"),
 			)
 
@@ -81,6 +81,50 @@ class POSClosingShift(Document):
 		# link invoices with this closing shift so ERPNext can block edits
 		self._set_closing_entry_invoices()
 
+	def before_cancel(self):
+		self.validate_no_other_open_shift()
+
+	def validate_no_other_open_shift(self):
+		"""Refuse the cancel while the cashier runs another shift.
+
+		Cancelling a closing opens its shift again. A cashier has one open
+		shift at a time (``create_opening_shift`` refuses a second one), so an
+		older shift opened again beside a newer one would stay open out of
+		sight, and the till would carry it on once the newer one is closed.
+		"""
+		if not self._reopens_opening_shift():
+			return
+		other = frappe.get_all(
+			"POS Opening Shift",
+			filters={
+				"user": self.user,
+				"docstatus": 1,
+				"status": "Open",
+				"name": ["!=", self.pos_opening_shift],
+			},
+			fields=["name", "period_start_date"],
+			order_by="period_start_date desc",
+			limit=1,
+		)
+		if other:
+			frappe.throw(
+				_(
+					"{0} has shift {1} open since {2}. Close that shift first, then cancel this closing: cancelling it opens shift {3} again."
+				).format(
+					frappe.bold(self.user),
+					frappe.bold(other[0].name),
+					format_datetime(other[0].period_start_date),
+					frappe.bold(self.pos_opening_shift),
+				),
+				OtherShiftOpenError,
+				title=_("Another Shift Is Open"),
+			)
+
+	def _reopens_opening_shift(self):
+		return bool(self.pos_opening_shift) and (
+			frappe.db.get_value("POS Opening Shift", self.pos_opening_shift, "pos_closing_shift") == self.name
+		)
+
 	def on_cancel(self):
 		if frappe.db.exists("POS Opening Shift", self.pos_opening_shift):
 			opening_entry = frappe.get_doc("POS Opening Shift", self.pos_opening_shift)
@@ -88,6 +132,13 @@ class POSClosingShift(Document):
 				opening_entry.pos_closing_shift = ""
 				opening_entry.set_status()
 				opening_entry.save()
+				frappe.msgprint(
+					_("Shift {0} is open again. Close it again once the correction is done.").format(
+						frappe.bold(opening_entry.name)
+					),
+					title=_("Shift Open Again"),
+					indicator="orange",
+				)
 		# remove links from invoices so they can be cancelled
 		self._clear_closing_entry_invoices()
 
@@ -901,6 +952,10 @@ SHIFT_MANAGER_ROLES = ("System Manager", "Accounts Manager", "Nexus POS Manager"
 
 class ShiftAlreadyClosedError(frappe.ValidationError):
 	"""The opening shift was closed before this submit reached it."""
+
+
+class OtherShiftOpenError(frappe.ValidationError):
+	"""Cancelling the closing would leave its cashier with two open shifts."""
 
 
 def _assert_can_close(opening):
