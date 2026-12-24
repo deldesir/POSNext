@@ -17,6 +17,8 @@ class TestCustomerBalance(unittest.TestCase):
 				side_effect=lambda msg, *a, **k: (_ for _ in ()).throw(ValueError(msg)),
 			),
 			patch.object(credit_sales, "_", side_effect=lambda m: m),
+			patch.object(credit_sales, "ensure_desk_user"),
+			patch.object(credit_sales.frappe, "has_permission", return_value=True),
 		]
 		for p in patches:
 			p.start()

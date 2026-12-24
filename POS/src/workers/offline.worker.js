@@ -28,7 +28,7 @@ const subpathReady = new Promise((resolve) => {
  */
 
 import { logger } from "../utils/logger";
-import { generateOfflineId } from "../utils/offline/uuid";
+import { queuedOfflineId } from "../utils/offline/uuid";
 
 const log = logger.create("OfflineWorker");
 
@@ -431,11 +431,18 @@ async function saveOfflineInvoice(invoiceData) {
 			throw new Error("Cannot save empty invoice");
 		}
 
-		// Generate unique offline_id for deduplication
-		const offlineId = generateOfflineId();
+		// The cart's offline_id when it has one (Ruling 136 (d)), else a new one
+		const offlineId = queuedOfflineId(invoiceData);
 
 		// Store offline_id in the invoice data for server-side tracking
 		invoiceData.offline_id = offlineId;
+
+		// The same cart paid again (a restored cart): it is already queued.
+		const existing = await db.table("invoice_queue").where("offline_id").equals(offlineId).first();
+		if (existing) {
+			log.info(`Invoice already in the offline queue with offline_id: ${offlineId}`);
+			return { success: true, id: existing.id, offline_id: offlineId, duplicate: true };
+		}
 
 		const id = await db.table("invoice_queue").add({
 			offline_id: offlineId,
@@ -801,9 +808,17 @@ async function searchCachedCustomers(searchTerm = "", limit = 20) {
 			.filter((cust) => {
 				const name = (cust.customer_name || "").toLowerCase();
 				const mobile = (cust.mobile_no || "").toLowerCase();
+				const email = (cust.email_id || "").toLowerCase();
 				const id = (cust.name || "").toLowerCase();
+				const note = (cust.note || "").toLowerCase();
 
-				return name.includes(term) || mobile.includes(term) || id.includes(term);
+				return (
+					name.includes(term) ||
+					mobile.includes(term) ||
+					email.includes(term) ||
+					id.includes(term) ||
+					note.includes(term)
+				);
 			})
 			.slice(0, limit || allCustomers.length);
 
@@ -964,8 +979,10 @@ async function cacheItemsFromServer(items, batchSize) {
 	}
 }
 
+const MAX_CACHED_CUSTOMERS = 50;
+
 /**
- * Cache customers with transaction support
+ * Cache customers with transaction support (strictly bounded to MAX_CACHED_CUSTOMERS)
  * @param {Array<Object>} customers - Customers to cache
  * @returns {Promise<Object>} Result
  */
@@ -978,19 +995,32 @@ async function cacheCustomersFromServer(customers) {
 
 	try {
 		const db = await initDB();
+		const now = Date.now();
+		const incoming = customers
+			.filter((c) => c?.name && !c.disabled)
+			.slice(0, MAX_CACHED_CUSTOMERS)
+			.map((c, idx) => ({ ...c, _cached_at: now - idx }));
 
-		// Use transaction for consistency
+		// Use transaction for consistency and enforce bounded PII retention
 		await db.transaction("rw", "customers", "settings", async () => {
-			// Batch insert in chunks
-			const batches = chunkArray(customers, CONFIG.BATCH_SIZE);
-			for (const batch of batches) {
-				await db.table("customers").bulkPut(batch);
+			if (incoming.length > 0) {
+				await db.table("customers").bulkPut(incoming);
+			}
+
+			// Evict oldest cached entries if total exceeds MAX_CACHED_CUSTOMERS
+			const all = await db.table("customers").toArray();
+			if (all.length > MAX_CACHED_CUSTOMERS) {
+				all.sort((a, b) => (b._cached_at || 0) - (a._cached_at || 0));
+				const toEvict = all.slice(MAX_CACHED_CUSTOMERS).map((c) => c.name);
+				if (toEvict.length > 0) {
+					await db.table("customers").bulkDelete(toEvict);
+				}
 			}
 
 			// Update metadata
 			await db.table("settings").put({
 				key: "customers_last_sync",
-				value: Date.now(),
+				value: now,
 			});
 		});
 
@@ -1000,9 +1030,9 @@ async function cacheCustomersFromServer(customers) {
 		// Invalidate cache
 		invalidateCache("customers:");
 
-		log.success(`Cached ${customers.length} customers in ${duration}ms`);
+		log.success(`Cached ${incoming.length} customers in ${duration}ms (cap: ${MAX_CACHED_CUSTOMERS})`);
 
-		return { success: true, count: customers.length, duration };
+		return { success: true, count: incoming.length, duration };
 	} catch (error) {
 		recordMetric("cacheCustomers", performance.now() - startTime, true);
 		log.error("Error caching customers", error);

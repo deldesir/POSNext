@@ -31,6 +31,7 @@ from frappe.query_builder.functions import Coalesce
 from frappe.utils import get_system_timezone
 
 from pos_next.api.constants import DEFAULT_POS_SETTINGS, POS_SETTINGS_FIELDS, merge_pos_settings
+from pos_next.api.security import ensure_desk_user
 from pos_next.pos_next.doctype.pos_settings.pos_settings import with_global_negative_stock_flag
 
 
@@ -58,6 +59,7 @@ def get_initial_data():
 	Raises:
 		AuthenticationError: If user is not logged in (Guest)
 	"""
+	ensure_desk_user()
 	if frappe.session.user == "Guest":
 		frappe.throw(_("Authentication required"), frappe.AuthenticationError)
 

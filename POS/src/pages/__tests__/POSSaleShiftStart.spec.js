@@ -93,6 +93,7 @@ vi.mock("@/utils/qzTray", async () => {
 	return { qzConnected: ref(false), connect: vi.fn(), disconnect: vi.fn() }
 })
 vi.mock("@/utils/offline/workerClient", () => ({
+	CACHE_WRITE_FAILED_EVENT: "pos-cache-write-failed",
 	offlineWorker: h.standIn("offlineWorker"),
 }))
 vi.mock("@/utils/offline/items", () => ({ deductCachedBatchQty: vi.fn() }))

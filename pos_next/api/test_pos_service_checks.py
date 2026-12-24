@@ -53,6 +53,16 @@ class TestPaymentRowsOptional(unittest.TestCase):
 			overrides.POSService(_credit_sale()).validate_pos_paid_amount()
 
 
+def _room_note(customers, pos_profile=None):
+	for customer in customers:
+		if customer.get("name") == "GUEST-1":
+			customer["note"] = "Room 301"
+
+
+def _broken_hook(customers, pos_profile=None):
+	raise RuntimeError("hook down")
+
+
 class TestCustomerAnnotation(unittest.TestCase):
 	def test_hooks_add_notes_in_place(self):
 		rows = [{"name": "GUEST-1", "customer_name": "A"}, {"name": "OTHER", "customer_name": "B"}]

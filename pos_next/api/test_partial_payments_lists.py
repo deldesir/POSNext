@@ -14,6 +14,7 @@ class TestOpenInvoiceQueries(unittest.TestCase):
 		patches = [
 			patch.object(pp.frappe, "db", self.db),
 			patch.object(pp, "_has_pos_profile_access", return_value=True),
+			patch.object(pp, "ensure_desk_user"),
 			patch.object(pp, "enrich_invoice_with_payment_history", side_effect=lambda inv, include_metadata=True: inv),
 		]
 		for p in patches:

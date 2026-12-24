@@ -13,6 +13,22 @@ from frappe.query_builder import functions as fn
 from frappe.query_builder.functions import IfNull
 from frappe.utils import flt, getdate, nowdate
 
+from pos_next.api.security import ensure_desk_user, ensure_pos_user
+
+
+def _normalize_pos_profile_arg(pos_profile):
+	if isinstance(pos_profile, str):
+		try:
+			parsed = json.loads(pos_profile)
+			if isinstance(parsed, dict):
+				pos_profile = parsed
+		except (json.JSONDecodeError, ValueError):
+			pass
+	if isinstance(pos_profile, dict):
+		pos_profile = pos_profile.get("name") or pos_profile.get("pos_profile")
+	return pos_profile
+
+
 ITEM_RESULT_FIELDS = [
 	"name as item_code",
 	"item_name",
@@ -44,8 +60,17 @@ def _item_price_validity_conditions(ItemPrice, transaction_date=None):
 	)
 
 
+def _item_price_general_conditions(ItemPrice):
+	"""Match ERPNext get_item_price: exclude customer-, supplier-, and batch-specific prices."""
+	return (
+		(IfNull(ItemPrice.customer, "") == "")
+		& (IfNull(ItemPrice.supplier, "") == "")
+		& (IfNull(ItemPrice.batch_no, "") == "")
+	)
+
+
 def _fetch_uom_prices_map(item_codes, price_list, transaction_date=None, selling=None):
-	"""Batch-fetch UOM prices valid on transaction_date (latest valid_from wins per UOM)."""
+	"""Batch-fetch general UOM prices valid on transaction_date (latest valid_from wins per UOM)."""
 	if not item_codes or not price_list:
 		return {}
 
@@ -56,8 +81,10 @@ def _fetch_uom_prices_map(item_codes, price_list, transaction_date=None, selling
 		.where(ItemPrice.item_code.isin(item_codes))
 		.where(ItemPrice.price_list == price_list)
 		.where(_item_price_validity_conditions(ItemPrice, transaction_date))
+		.where(_item_price_general_conditions(ItemPrice))
 		.orderby(ItemPrice.item_code)
 		.orderby(ItemPrice.valid_from, order=frappe.qb.desc)
+		.orderby(ItemPrice.modified, order=frappe.qb.desc)
 		.orderby(ItemPrice.uom)
 	)
 	if selling:
@@ -73,7 +100,7 @@ def _fetch_uom_prices_map(item_codes, price_list, transaction_date=None, selling
 
 
 def _fetch_item_uom_prices(item_code, price_list, transaction_date=None):
-	"""Fetch UOM prices for one item valid on transaction_date."""
+	"""Fetch general UOM prices for one item valid on transaction_date."""
 	if not item_code or not price_list:
 		return {}
 
@@ -84,7 +111,9 @@ def _fetch_item_uom_prices(item_code, price_list, transaction_date=None):
 		.where(ItemPrice.item_code == item_code)
 		.where(ItemPrice.price_list == price_list)
 		.where(_item_price_validity_conditions(ItemPrice, transaction_date))
+		.where(_item_price_general_conditions(ItemPrice))
 		.orderby(ItemPrice.valid_from, order=frappe.qb.desc)
+		.orderby(ItemPrice.modified, order=frappe.qb.desc)
 		.orderby(ItemPrice.uom)
 		.run(as_dict=True)
 	)
@@ -131,6 +160,43 @@ def pick_display_price(uom_prices, stock_uom, conversions=None):
 		if best is None or factor < best[2] or (factor == best[2] and uom < best[1]):
 			best = (flt(rate), uom, factor)
 	return best or unconvertible or (0.0, stock_uom, 1)
+
+
+def _fetch_template_min_prices_map(template_codes, price_list, transaction_date=None):
+	"""Batch-fetch minimum active general variant price for template items."""
+	if not template_codes or not price_list:
+		return {}
+
+	ItemPrice = DocType("Item Price")
+	Item = DocType("Item")
+	rows = (
+		frappe.qb.from_(ItemPrice)
+		.inner_join(Item)
+		.on(Item.name == ItemPrice.item_code)
+		.select(Item.variant_of, fn.Min(ItemPrice.price_list_rate).as_("min_price"))
+		.where(Item.variant_of.isin(template_codes))
+		.where(Item.disabled == 0)
+		.where(Item.is_sales_item == 1)
+		.where(ItemPrice.price_list == price_list)
+		.where(_item_price_validity_conditions(ItemPrice, transaction_date))
+		.where(_item_price_general_conditions(ItemPrice))
+		.groupby(Item.variant_of)
+		.run(as_dict=True)
+	)
+	return {row["variant_of"]: flt(row["min_price"]) for row in rows if row["min_price"] is not None}
+
+
+def _resolve_item_display_price(item_code, stock_uom, item_prices, conversion_map, derived_price=None):
+	"""Resolve (rate, uom, conversion_factor, has_price) of an item from its general Item Price rows.
+
+	The price is ``pick_display_price``'s; a template without a price of its own takes its cheapest
+	variant's. ``has_price`` is False only when no Item Price applies at all, so an item priced at an
+	explicit 0 is told apart from an item nobody priced.
+	"""
+	rate, uom, factor = pick_display_price(item_prices, stock_uom, (conversion_map or {}).get(item_code))
+	if not rate and derived_price is not None:
+		rate, uom, factor = flt(derived_price), stock_uom, 1
+	return rate, uom, factor, bool(item_prices) or derived_price is not None
 
 
 def get_stock_availability(item_code, warehouse):
@@ -419,21 +485,10 @@ def get_item_detail(item, doc=None, warehouse=None, price_list=None, company=Non
 @frappe.whitelist()
 def search_by_barcode(barcode, pos_profile):
 	"""Search item by barcode"""
+	ensure_desk_user()
+	pos_profile = _normalize_pos_profile_arg(pos_profile)
+	ensure_pos_user(pos_profile)
 	try:
-		# Parse pos_profile if it's a JSON string
-		if isinstance(pos_profile, str):
-			try:
-				pos_profile = json.loads(pos_profile)
-			except (json.JSONDecodeError, ValueError):
-				pass  # It's already a plain string
-
-		# Ensure pos_profile is a string (handle dict or string input)
-		if isinstance(pos_profile, dict):
-			pos_profile = pos_profile.get("name") or pos_profile.get("pos_profile")
-
-		if not pos_profile:
-			frappe.throw(_("POS Profile is required"))
-
 		# Try to resolve weighted/priced barcodes if barcode_resolver is available
 		resolved_barcode_data = None
 		effective_barcode = barcode
@@ -520,6 +575,12 @@ def search_by_barcode(barcode, pos_profile):
 			if resolved_item_data:
 				item_details.update(resolved_item_data)
 
+		item_details["has_price"] = bool(
+			uom_prices
+			or flt(item_details.get("price_list_rate") or 0) > 0
+			or flt(item_details.get("rate") or 0) > 0
+		)
+
 		return item_details
 	except Exception as e:
 		frappe.log_error(frappe.get_traceback(), "Search by Barcode Error")
@@ -529,6 +590,7 @@ def search_by_barcode(barcode, pos_profile):
 @frappe.whitelist()
 def get_item_stock(item_code, warehouse):
 	"""Get real-time stock for item"""
+	ensure_desk_user()
 	try:
 		# Get both quantities in a single query (performance optimization)
 		bin_data = (
@@ -559,6 +621,7 @@ def get_item_stock(item_code, warehouse):
 @frappe.whitelist()
 def get_batch_serial_details(item_code, warehouse):
 	"""Get batch/serial number details"""
+	ensure_desk_user()
 	try:
 		# Get both flags in a single query (performance optimization)
 		item_flags = (
@@ -613,6 +676,7 @@ def get_batch_serial_details(item_code, warehouse):
 @frappe.whitelist()
 def get_item_variants(template_item, pos_profile):
 	"""Get all variants for a template item with prices and stock"""
+	ensure_pos_user(pos_profile)
 	try:
 		pos_profile_doc = frappe.get_cached_doc("POS Profile", pos_profile)
 
@@ -651,6 +715,7 @@ def get_item_variants(template_item, pos_profile):
 
 		# Get UOMs for all variants using Query Builder
 		variant_codes = [v["item_code"] for v in variants]
+		conversion_map = defaultdict(dict)
 		uom_map = {}
 		if variant_codes:
 			UOMConversion = DocType("UOM Conversion Detail")
@@ -668,6 +733,8 @@ def get_item_variants(template_item, pos_profile):
 				uom_map[uom["parent"]].append(
 					{"uom": uom["uom"], "conversion_factor": uom["conversion_factor"]}
 				)
+				if uom["uom"]:
+					conversion_map[uom["parent"]][uom["uom"]] = uom["conversion_factor"]
 
 		# Get all UOM-specific prices for variants (valid on today's date)
 		uom_prices_map = _fetch_uom_prices_map(
@@ -706,13 +773,20 @@ def get_item_variants(template_item, pos_profile):
 			# Get variant attributes from preloaded map
 			variant["attributes"] = attributes_map.get(variant["item_code"], {})
 
-			# Get price from preloaded map (check stock UOM first, then any UOM)
+			# Get price from preloaded map (stock UOM, generic UOM, or smallest priced pack)
 			variant_prices = uom_prices_map.get(variant["item_code"], {})
-			price = variant_prices.get(variant["stock_uom"])
-			if not price and variant_prices:
-				# Fallback to first available price if stock UOM price not found
-				price = next(iter(variant_prices.values()), None)
-			variant["rate"] = price or 0
+			display_rate, display_uom, display_factor, has_price = _resolve_item_display_price(
+				variant["item_code"],
+				variant["stock_uom"],
+				variant_prices,
+				conversion_map,
+			)
+			variant["rate"] = display_rate
+			variant["price_list_rate"] = display_rate
+			variant["uom"] = display_uom
+			variant["price_uom"] = display_uom
+			variant["conversion_factor"] = display_factor
+			variant["has_price"] = has_price
 
 			# Get stock from pre-loaded stock map (performance optimization)
 			variant["actual_qty"] = stock_map.get(variant["item_code"], 0)
@@ -1252,6 +1326,7 @@ def get_items(
 	"""
 	# Enforce the same mutual exclusivity as the frontend:
 	# brand filter and item_group filter cannot be used together.
+	ensure_pos_user(pos_profile)
 	if item_group and brand:
 		frappe.throw(
 			_("You can filter by either Item Group or Brand, not both at the same time."),
@@ -1450,40 +1525,32 @@ def get_items(
 				for attr in attributes:
 					attributes_map.setdefault(attr["parent"], {})[attr["attribute"]] = attr["attribute_value"]
 
+		# Batch-fetch minimum variant prices for templates without a direct Item Price
+		template_codes = [
+			item["item_code"]
+			for item in items
+			if item.get("has_variants") and not uom_prices_map.get(item["item_code"])
+		]
+		template_min_prices_map = _fetch_template_min_prices_map(
+			template_codes,
+			pos_profile_doc.selling_price_list,
+		)
+
 		# Enrich items with price, stock, barcode, and UOM data
 		for item in items:
 			stock_uom = item.get("stock_uom")
-
-			# Use pre-loaded price map instead of per-item queries
 			item_prices = uom_prices_map.get(item["item_code"], {})
-			display_rate, display_uom, display_factor = pick_display_price(
-				item_prices, stock_uom, conversion_map.get(item["item_code"])
+			derived_price = (
+				template_min_prices_map.get(item["item_code"]) if item.get("has_variants") else None
 			)
 
-			# Template without a price of its own: derive min variant price
-			derived_price = None
-			if not display_rate and item.get("has_variants"):
-				ItemPrice = DocType("Item Price")
-				Item = DocType("Item")
-				variant_prices = (
-					frappe.qb.from_(ItemPrice)
-					.inner_join(Item)
-					.on(Item.name == ItemPrice.item_code)
-					.select(fn.Min(ItemPrice.price_list_rate).as_("min_price"))
-					.where(Item.variant_of == item["item_code"])
-					.where(ItemPrice.price_list == pos_profile_doc.selling_price_list)
-					.where(Item.disabled == 0)
-					.where(_item_price_validity_conditions(ItemPrice))
-					.run(as_dict=True)
-				)
-				derived_price = (
-					variant_prices[0]["min_price"]
-					if variant_prices and variant_prices[0].get("min_price")
-					else None
-				)
-
-			if not display_rate and derived_price is not None:
-				display_rate, display_uom, display_factor = flt(derived_price), stock_uom, 1
+			display_rate, display_uom, display_factor, has_price = _resolve_item_display_price(
+				item["item_code"],
+				stock_uom,
+				item_prices,
+				conversion_map,
+				derived_price=derived_price,
+			)
 
 			item["rate"] = display_rate
 			item["price_list_rate"] = display_rate
@@ -1491,6 +1558,7 @@ def get_items(
 			item["price_uom"] = display_uom
 			item["conversion_factor"] = display_factor
 			item["price_list_rate_price_uom"] = display_rate
+			item["has_price"] = has_price
 
 			# ===================================================================
 			# STOCK QUANTITY ASSIGNMENT: Stock Items vs Product Bundles
@@ -1590,6 +1658,7 @@ def get_items_bulk(
 		include_variants: If 1, include variant items (for offline caching)
 		show_variants_as_items: If 1, show variants directly and exclude templates
 	"""
+	ensure_pos_user(pos_profile)
 	try:
 		if isinstance(item_groups, str):
 			item_groups = json.loads(item_groups) if item_groups else []
@@ -1664,12 +1733,21 @@ def get_items_bulk(
 				if row.uom:
 					conversion_map[row.parent][row.uom] = row.conversion_factor
 
-		# Prices (valid on today's date only)
+		# Prices (valid on today's date only, matching get_items parity)
 		price_list = pos_profile_doc.selling_price_list
 		uom_prices_map = _fetch_uom_prices_map(
 			item_codes,
 			price_list,
-			selling=1,
+		)
+
+		template_codes = [
+			item["item_code"]
+			for item in items
+			if item.get("has_variants") and not uom_prices_map.get(item["item_code"])
+		]
+		template_min_prices_map = _fetch_template_min_prices_map(
+			template_codes,
+			price_list,
 		)
 
 		# Stock
@@ -1714,14 +1792,23 @@ def get_items_bulk(
 			item_code = item["item_code"]
 			stock_uom = item.get("stock_uom")
 
-			# Price: same rule as get_items so the tile reads the same whichever endpoint filled the cache
+			# Price: shared resolution with get_items (stock UOM, generic UOM, smallest priced pack, template min variant)
 			prices = uom_prices_map.get(item_code, {})
-			item["rate"], item["uom"], item["conversion_factor"] = pick_display_price(
-				prices, stock_uom, conversion_map.get(item_code)
+			derived_price = template_min_prices_map.get(item_code) if item.get("has_variants") else None
+			display_rate, display_uom, display_factor, has_price = _resolve_item_display_price(
+				item_code,
+				stock_uom,
+				prices,
+				conversion_map,
+				derived_price=derived_price,
 			)
-			item["price_list_rate"] = item["rate"]
-			item["price_uom"] = item["uom"]
-			item["price_list_rate_price_uom"] = item["rate"]
+			item["rate"] = display_rate
+			item["price_list_rate"] = display_rate
+			item["uom"] = display_uom
+			item["price_uom"] = display_uom
+			item["conversion_factor"] = display_factor
+			item["price_list_rate_price_uom"] = display_rate
+			item["has_price"] = has_price
 
 			# Stock: stock items use Bin, bundles use component-based availability
 			item["actual_qty"] = (
@@ -1771,6 +1858,7 @@ def get_items_count(pos_profile, item_group=None, brand=None, include_variants=0
 	Returns:
 		int: Total count of distinct matching items
 	"""
+	ensure_pos_user(pos_profile)
 	try:
 		pos_profile_doc = frappe.get_cached_doc("POS Profile", pos_profile)
 		show_variants_mode = int(show_variants_as_items)
@@ -1808,21 +1896,12 @@ def get_items_count(pos_profile, item_group=None, brand=None, include_variants=0
 @frappe.whitelist()
 def get_item_details(item_code, pos_profile, customer=None, qty=1, uom=None):
 	"""Get detailed item info including price, tax, stock"""
+	ensure_desk_user()
+	pos_profile = _normalize_pos_profile_arg(pos_profile)
+	ensure_pos_user(pos_profile)
+	if customer:
+		frappe.has_permission("Customer", "read", customer, throw=True)
 	try:
-		# Parse pos_profile if it's a JSON string
-		if isinstance(pos_profile, str):
-			try:
-				pos_profile = json.loads(pos_profile)
-			except (json.JSONDecodeError, ValueError):
-				pass  # It's already a plain string
-
-		# Ensure pos_profile is a string (handle dict or string input)
-		if isinstance(pos_profile, dict):
-			pos_profile = pos_profile.get("name") or pos_profile.get("pos_profile")
-
-		if not pos_profile:
-			frappe.throw(_("POS Profile is required"))
-
 		pos_profile_doc = frappe.get_cached_doc("POS Profile", pos_profile)
 		item_doc = frappe.get_cached_doc("Item", item_code)
 
@@ -1861,6 +1940,7 @@ def get_item_details(item_code, pos_profile, customer=None, qty=1, uom=None):
 @frappe.whitelist()
 def get_item_groups(pos_profile):
 	"""Get item groups configured in POS Profile with hierarchy info for filtering."""
+	ensure_pos_user(pos_profile)
 	cache_key = f"pos_item_groups:{pos_profile}"
 	cached = frappe.cache().get_value(cache_key)
 	if cached:
@@ -1913,6 +1993,7 @@ def get_item_groups(pos_profile):
 @frappe.whitelist()
 def get_brands(pos_profile):
 	"""Get brands configured in POS Profile for filtering."""
+	ensure_pos_user(pos_profile)
 	cache_key = f"pos_brands:{pos_profile}"
 	cached = frappe.cache().get_value(cache_key)
 	if cached:
@@ -1955,6 +2036,7 @@ def get_stock_quantities(item_codes, warehouse):
 	Returns:
 		List of dicts with item_code, warehouse, and actual_qty
 	"""
+	ensure_desk_user()
 	try:
 		# Parse item_codes if it's a JSON string
 		if isinstance(item_codes, str):
@@ -2143,6 +2225,7 @@ def get_item_warehouse_availability(item_code=None, item_codes=None, company=Non
 			"company": str
 		}]
 	"""
+	ensure_desk_user()
 	try:
 		# ---------------------------------------------------------------------
 		# STEP 1: Determine which items to check
@@ -2280,6 +2363,7 @@ def get_product_bundle_availability(item_code, warehouse):
 			]
 		}
 	"""
+	ensure_desk_user()
 	try:
 		# Use bulk calculation for single bundle
 		bundle_availability = _calculate_bundle_availability_bulk([item_code], warehouse)
@@ -2375,6 +2459,7 @@ def get_batch_serial_data_for_items(item_codes, warehouse):
 				...
 			}
 	"""
+	ensure_desk_user()
 	try:
 		if isinstance(item_codes, str):
 			item_codes = json.loads(item_codes)

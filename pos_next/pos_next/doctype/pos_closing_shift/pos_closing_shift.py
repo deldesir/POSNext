@@ -12,6 +12,25 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, format_datetime
 
+from pos_next.api.security import ensure_desk_user, is_pos_supervisor
+
+ALLOWED_INVOICE_DOCTYPES = frozenset({"Sales Invoice", "POS Invoice"})
+
+
+def _ensure_opening_shift_access(pos_opening_shift: str):
+	"""Load a POS Opening Shift and verify the caller owns it or is a POS supervisor."""
+	current_user = ensure_desk_user()
+	if not pos_opening_shift or not isinstance(pos_opening_shift, str):
+		frappe.throw(_("POS Opening Shift is required"), frappe.ValidationError)
+
+	opening_shift_doc = frappe.get_doc("POS Opening Shift", pos_opening_shift)
+	if opening_shift_doc.user != current_user and not is_pos_supervisor(current_user):
+		frappe.throw(
+			_("You are not authorized to access this POS Opening Shift"),
+			frappe.PermissionError,
+		)
+	return opening_shift_doc
+
 
 def get_base_value(doc, fieldname, base_fieldname=None, conversion_rate=None):
 	"""Return the value for a field in company currency."""
@@ -40,7 +59,36 @@ def get_base_value(doc, fieldname, base_fieldname=None, conversion_rate=None):
 
 class POSClosingShift(Document):
 	def validate(self):
-		user = frappe.get_all(
+		if not self.pos_opening_shift:
+			frappe.throw(_("POS Opening Shift is required."), title=_("Invalid Opening Entry"))
+
+		opening_shift = frappe.db.get_value(
+			"POS Opening Shift",
+			self.pos_opening_shift,
+			["name", "user", "pos_profile", "company", "period_start_date", "status", "docstatus"],
+			as_dict=True,
+		)
+		if not opening_shift:
+			frappe.throw(
+				_("POS Opening Shift {0} not found.").format(self.pos_opening_shift),
+				title=_("Invalid Opening Entry"),
+			)
+
+		current_user = frappe.session.user
+		if opening_shift.user != current_user and not is_pos_supervisor(current_user):
+			frappe.throw(
+				_("You can only close your own POS Opening Shift."),
+				frappe.PermissionError,
+			)
+
+		# Always derive authoritative shift ownership and scope from the opening shift
+		self.user = opening_shift.user
+		self.pos_profile = opening_shift.pos_profile
+		self.company = opening_shift.company
+		if opening_shift.period_start_date:
+			self.period_start_date = opening_shift.period_start_date
+
+		existing = frappe.get_all(
 			"POS Closing Shift",
 			filters={
 				"user": self.user,
@@ -50,7 +98,7 @@ class POSClosingShift(Document):
 			},
 		)
 
-		if user:
+		if existing:
 			frappe.throw(
 				_(
 					"POS Closing Shift <strong>already exists</strong> against {0} between selected period"
@@ -58,7 +106,7 @@ class POSClosingShift(Document):
 				title=_("Invalid Period"),
 			)
 
-		if frappe.db.get_value("POS Opening Shift", self.pos_opening_shift, "status") != "Open":
+		if opening_shift.docstatus != 1 or opening_shift.status != "Open":
 			frappe.throw(
 				_("Selected POS Opening Shift should be open."),
 				title=_("Invalid Opening Entry"),
@@ -231,6 +279,7 @@ class POSClosingShift(Document):
 
 	@frappe.whitelist()
 	def get_payment_reconciliation_details(self):
+		ensure_desk_user()
 		company_currency = frappe.get_cached_value("Company", self.company, "default_currency")
 
 		sales_breakdown = defaultdict(float)
@@ -389,6 +438,7 @@ class POSClosingShift(Document):
 
 @frappe.whitelist()
 def get_cashiers(doctype, txt, searchfield, start, page_len, filters):
+	ensure_desk_user()
 	cashiers_list = frappe.get_all("POS Profile User", filters=filters, fields=["user"])
 	result = []
 	for cashier in cashiers_list:
@@ -401,9 +451,12 @@ def get_cashiers(doctype, txt, searchfield, start, page_len, filters):
 
 @frappe.whitelist()
 def get_pos_invoices(pos_opening_shift, doctype=None):
+	ensure_desk_user()
+	_ensure_opening_shift_access(pos_opening_shift)
 	if not doctype:
-		use_pos_invoice = False
-		doctype = "POS Invoice" if use_pos_invoice else "Sales Invoice"
+		doctype = "Sales Invoice"
+	if doctype not in ALLOWED_INVOICE_DOCTYPES:
+		frappe.throw(_("Invalid invoice doctype"), frappe.PermissionError)
 	submit_printed_invoices(pos_opening_shift, doctype)
 	cond = " and ifnull(consolidated_invoice,'') = ''" if doctype == "POS Invoice" else ""
 	data = frappe.db.sql(
@@ -437,10 +490,11 @@ def get_payments_entries(pos_opening_shift):
 	shift; the older convention of writing the shift name into
 	``reference_no`` is still honoured for entries made from the desk.
 	"""
+	ensure_desk_user()
+	_ensure_opening_shift_access(pos_opening_shift)
 	or_filters = [["reference_no", "=", pos_opening_shift]]
 	if frappe.db.has_column("Payment Entry", PAYMENT_ENTRY_SHIFT_FIELD):
 		or_filters.append([PAYMENT_ENTRY_SHIFT_FIELD, "=", pos_opening_shift])
-
 	return frappe.get_all(
 		"Payment Entry",
 		filters={
@@ -622,6 +676,8 @@ def _process_invoice(
 	base_grand_total = get_base_value(invoice, "grand_total", "base_grand_total", conversion_rate)
 	base_net_total = get_base_value(invoice, "net_total", "base_net_total", conversion_rate)
 
+	posting_time = str(invoice.posting_time) if invoice.get("posting_time") is not None else ""
+
 	# A credit return has no payment rows: the refund went to customer credit,
 	# so no money entered or left the drawer (nothing collected, nothing
 	# outstanding). It is still a credit note the shift invoiced, so it keeps
@@ -632,8 +688,8 @@ def _process_invoice(
 
 	# Money actually collected on this sale, in company currency.  A pure
 	# Pay-on-Account credit sale has paid_amount == 0; a partial sale carries
-	# only its cash/card down-payment.  Returns keep the full (signed) amount —
-	# the return branch already reflects real refunds via payment rows.
+	# only its cash/card down-payment.  A return counts the cash it refunded
+	# (its signed paid_amount), not its grand_total (Ruling 147).
 	# paid_amount is the raw tendered total, so change given back to the
 	# customer (e.g. a $20 bill on a $15.50 sale) must be netted out — it
 	# never stayed in the drawer.
@@ -645,7 +701,7 @@ def _process_invoice(
 	# keep tying to the GL and to every existing report, while
 	# collected_amount / outstanding_total answer "what is in the drawer".
 	later_payments = 0 if is_return else flt(later_payments)
-	collected = 0 if credit_return else (base_grand_total if is_return else base_paid + later_payments)
+	collected = base_paid + later_payments
 	outstanding = 0 if is_return else max(base_grand_total - base_paid - later_payments, 0)
 
 	# Build transaction record
@@ -653,6 +709,7 @@ def _process_invoice(
 		{
 			invoice_field: invoice.name,
 			"posting_date": invoice.posting_date,
+			"posting_time": posting_time,
 			"grand_total": base_grand_total,
 			"transaction_currency": invoice.get("currency") or company_currency,
 			"transaction_amount": flt(invoice.get("grand_total")),
@@ -723,9 +780,39 @@ def _process_invoice(
 	return transaction
 
 
+def get_open_shift_drafts(pos_opening_shift, doctype="Sales Invoice"):
+	"""The unprinted drafts still open on the shift (D-R2-18), oldest first.
+
+	Printed drafts are submitted by the close itself (submit_printed_invoices); these
+	stay at docstatus 0, or are deleted at close when the POS Profile allows it
+	(delete_draft_invoices). The POS lists them so the cashier decides before closing.
+	"""
+	return frappe.get_all(
+		doctype,
+		filters={
+			"posa_pos_opening_shift": pos_opening_shift,
+			"docstatus": 0,
+			"posa_is_printed": 0,
+		},
+		fields=["name", "customer", "customer_name", "grand_total", "rounded_total", "currency", "modified"],
+		order_by="creation asc",
+	)
+
+
 @frappe.whitelist()
 def make_closing_shift_from_opening(opening_shift):
-	opening_shift = json.loads(opening_shift)
+	ensure_desk_user()
+	if isinstance(opening_shift, str):
+		try:
+			parsed = json.loads(opening_shift)
+		except (ValueError, TypeError):
+			parsed = opening_shift
+	else:
+		parsed = opening_shift
+
+	opening_shift_name = parsed.get("name") if isinstance(parsed, dict) else parsed
+	opening_shift_doc = _ensure_opening_shift_access(opening_shift_name)
+	opening_shift = opening_shift_doc.as_dict()
 	doctype = "Sales Invoice"
 	invoice_field = "sales_invoice"
 
@@ -862,7 +949,7 @@ def make_closing_shift_from_opening(opening_shift):
 			{
 				k: v
 				for k, v in txn.items()
-				if k not in ("is_return", "return_against", "collected_amount", "outstanding_amount")
+				if k not in ("is_return", "return_against", "collected_amount", "outstanding_amount", "posting_time")
 			}
 			for txn in pos_transactions
 		],
@@ -895,6 +982,11 @@ def make_closing_shift_from_opening(opening_shift):
 			"payments_received_count": summary["payments_received_count"],
 			"pos_payments": pos_payments_table,  # Include invoice info for display
 			"pos_transactions": pos_transactions,  # Include return info for display
+			# Display only: drafts still open on the shift, and whether the close deletes them.
+			"open_drafts": get_open_shift_drafts(opening_shift.get("name"), doctype),
+			"open_drafts_deleted_on_close": bool(
+				frappe.db.get_value("POS Profile", opening_shift.get("pos_profile"), "posa_allow_delete")
+			),
 		}
 	)
 
@@ -946,24 +1038,12 @@ def merge_counted_amounts(fresh, counted):
 	return fresh
 
 
-# Roles allowed to close a shift they do not run themselves.
-SHIFT_MANAGER_ROLES = ("System Manager", "Accounts Manager", "Nexus POS Manager")
-
-
 class ShiftAlreadyClosedError(frappe.ValidationError):
 	"""The opening shift was closed before this submit reached it."""
 
 
 class OtherShiftOpenError(frappe.ValidationError):
 	"""Cancelling the closing would leave its cashier with two open shifts."""
-
-
-def _assert_can_close(opening):
-	if opening.user == frappe.session.user:
-		return
-	if set(frappe.get_roles()) & set(SHIFT_MANAGER_ROLES):
-		return
-	frappe.throw(_("Only the cashier running the shift, or a manager, can close it"), frappe.PermissionError)
 
 
 @frappe.whitelist()
@@ -978,29 +1058,31 @@ def submit_closing_shift(closing_shift, return_closing=False):
 	of the same shift waits for the first and then finds it closed.  With
 	``return_closing`` the saved figures come back for the dialog to show.
 	"""
+	ensure_desk_user()
 	counted = json.loads(closing_shift) if isinstance(closing_shift, str) else closing_shift
 	if not isinstance(counted, dict):
-		frappe.throw(_("Invalid closing shift payload"))
-	opening_name = counted.get("pos_opening_shift")
-	if not opening_name:
-		frappe.throw(_("POS Opening Shift is required to close a shift"))
+		frappe.throw(_("Invalid closing shift payload"), frappe.ValidationError)
+	if counted.get("doctype") and counted.get("doctype") != "POS Closing Shift":
+		frappe.throw(_("Only POS Closing Shift documents may be submitted here"), frappe.PermissionError)
 
+	opening_name = counted.get("pos_opening_shift")
+	opening = _ensure_opening_shift_access(opening_name)
 	status = frappe.db.get_value("POS Opening Shift", opening_name, "status", for_update=True)
-	if status is None:
-		frappe.throw(_("POS Opening Shift {0} does not exist").format(opening_name))
 	if status != "Open":
 		frappe.throw(
 			_("POS Opening Shift {0} is already closed").format(opening_name), ShiftAlreadyClosedError
 		)
 
-	opening = frappe.get_doc("POS Opening Shift", opening_name)
-	_assert_can_close(opening)
-
-	fresh = make_closing_shift_from_opening(json.dumps(opening.as_dict(), default=str))
+	fresh = make_closing_shift_from_opening(opening.name)
 	merge_counted_amounts(fresh, counted)
 
-	# The same shape the dialog used to send back: dates and decimals as text.
-	closing_shift_doc = frappe.get_doc(json.loads(json.dumps(fresh, default=str)))
+	# Dates and decimals as text, without the drafts the dialog only lists.
+	closing = {
+		field: value
+		for field, value in fresh.items()
+		if field not in ("open_drafts", "open_drafts_deleted_on_close")
+	}
+	closing_shift_doc = frappe.get_doc(json.loads(json.dumps(closing, default=str)))
 	closing_shift_doc.flags.ignore_permissions = True
 	closing_shift_doc.save()
 	closing_shift_doc.submit()
@@ -1024,4 +1106,11 @@ def submit_printed_invoices(pos_opening_shift, doctype):
 	)
 	for invoice in invoices_list:
 		invoice_doc = frappe.get_doc(doctype, invoice.name)
-		invoice_doc.submit()
+		try:
+			invoice_doc.submit()
+		except frappe.ValidationError as error:
+			# The shift does not close past it, and the cashier is told which (Ruling 114).
+			frappe.throw(
+				_("Printed invoice {0} could not be submitted: {1}").format(invoice.name, error),
+				type(error),
+			)

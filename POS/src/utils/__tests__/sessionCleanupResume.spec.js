@@ -14,7 +14,10 @@ vi.mock("@/utils/offline/offlineReceiptCache", () => ({
 	clearAllOfflineReceiptPayloads: vi.fn(),
 }))
 vi.mock("@/stores/posCart", () => ({
-	usePOSCartStore: () => ({ clearCart: vi.fn() }),
+	usePOSCartStore: () => ({ dropPendingSubmit: vi.fn(), stopCartPersistence: vi.fn() }),
+}))
+vi.mock("@/stores/customerSearch", () => ({
+	useCustomerSearchStore: () => ({ reset: vi.fn() }),
 }))
 vi.mock("@/stores/posUI", () => ({
 	usePOSUIStore: () => ({ resetAllDialogs: vi.fn() }),

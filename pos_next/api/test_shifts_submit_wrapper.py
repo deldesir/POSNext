@@ -21,11 +21,12 @@ class TestSubmitClosingShiftWrapper(unittest.TestCase):
 				side_effect=lambda msg, *a, **k: (_ for _ in ()).throw(RuntimeError(msg)),
 			),
 			patch.object(shifts, "_", side_effect=lambda m: m),
+			patch.object(shifts, "ensure_desk_user"),
 		]
 		self.mocks = [p.start() for p in patches]
 		for p in patches:
 			self.addCleanup(p.stop)
-		self.log_error, self.throw, _ = self.mocks
+		self.log_error, self.throw = self.mocks[:2]
 
 	def test_success_returns_name_status_and_closing(self):
 		with patch(

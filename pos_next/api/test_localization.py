@@ -16,6 +16,7 @@ class TestAppTranslationsPrecedence(unittest.TestCase):
 			patch.object(localization.translate, "get_translations_from_apps", return_value=own) as own_apps,
 			patch.object(localization.translate, "get_user_translations", return_value={"Save": "احفظ"}),
 			patch.object(localization.frappe.local, "lang", "ar", create=True),
+			patch.object(localization, "ensure_desk_user"),
 		):
 			result = localization.get_app_translations()
 		own_apps.assert_called_once_with("ar", ["pos_next"])
@@ -93,6 +94,7 @@ class TestChangeUserLanguage(unittest.TestCase):
 			patch.object(localization.frappe, "db", MagicMock()) as db,
 			patch.object(localization.frappe, "session", frappe_dict(user="cashier@example.com")),
 			patch.object(localization.frappe, "throw", side_effect=Refused),
+			patch.object(localization, "ensure_desk_user"),
 		):
 			db.get_value.return_value = 1
 			self.db = db

@@ -29,6 +29,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime, get_time, nowdate
 
+from pos_next.api.security import ensure_desk_user
 from pos_next.api.write_off import write_off_receipt_remainder
 
 # ==========================================
@@ -87,16 +88,23 @@ def get_session_open_shift(user: str | None = None) -> str | None:
 def resolve_pos_opening_shift(pos_opening_shift: str | None = None) -> str | None:
 	"""Return the shift a POS receipt belongs to.
 
-	An explicit shift must exist and still be open; otherwise the session
-	user's open shift is used.  ``None`` means the payment was not taken at a
-	till (back office) and stays out of every shift's cash-up.
+	An explicit shift must be the session user's own and still open; otherwise
+	the user's open shift is used.  ``None`` means the payment was not taken at
+	a till (back office) and stays out of every shift's cash-up.
 	"""
 	if pos_opening_shift:
 		row = frappe.db.get_value(
-			"POS Opening Shift", pos_opening_shift, ["status", "docstatus"], as_dict=True
+			"POS Opening Shift", pos_opening_shift, ["status", "docstatus", "user"], as_dict=True
 		)
-		if not row or cint(row.docstatus) != 1 or row.status != "Open":
-			frappe.throw(_("POS Opening Shift {0} is not open").format(pos_opening_shift))
+		if (
+			not row
+			or cint(row.docstatus) != 1
+			or row.status != "Open"
+			or row.user != frappe.session.user
+		):
+			frappe.throw(
+				_("Shift {0} is not open for you. Reload POS and try again.").format(pos_opening_shift)
+			)
 		return pos_opening_shift
 	return get_session_open_shift()
 
@@ -563,7 +571,7 @@ INVOICE_LIST_FIELDS = (
 )
 
 
-def _open_invoices(pos_profile: str, condition: str, limit: int) -> List[Dict]:
+def _open_invoices(pos_profile: str, condition: str, limit: int) -> list[dict]:
 	return frappe.db.sql(
 		f"""
 		SELECT {INVOICE_LIST_FIELDS}
@@ -581,7 +589,7 @@ def _open_invoices(pos_profile: str, condition: str, limit: int) -> List[Dict]:
 	)
 
 
-def _open_invoices_summary(pos_profile: str, condition: str) -> Dict:
+def _open_invoices_summary(pos_profile: str, condition: str) -> dict:
 	summary = frappe.db.sql(
 		f"""
 		SELECT
@@ -630,6 +638,7 @@ def get_partial_paid_invoices(pos_profile: str, limit: int = DEFAULT_INVOICE_LIM
 	    frappe.PermissionError: If user lacks access
 	"""
 	# Input validation
+	ensure_desk_user()
 	if not pos_profile:
 		frappe.throw(_("POS Profile is required"))
 
@@ -680,6 +689,7 @@ def get_unpaid_invoices(pos_profile: str, limit: int = DEFAULT_INVOICE_LIMIT) ->
 	    frappe.PermissionError: If user lacks access
 	"""
 	# Input validation
+	ensure_desk_user()
 	if not pos_profile:
 		frappe.throw(_("POS Profile is required"))
 
@@ -725,6 +735,7 @@ def get_partial_payment_details(invoice_name: str) -> dict:
 	    frappe.DoesNotExistError: If invoice doesn\'t exist
 	"""
 	# Input validation
+	ensure_desk_user()
 	if not invoice_name:
 		frappe.throw(_("Invoice name is required"))
 
@@ -807,6 +818,7 @@ def add_payment_to_partial_invoice(invoice_name: str, payments, pos_opening_shif
 	    ...     [{"mode_of_payment": "Cash", "amount": 100.00}, {"mode_of_payment": "Card", "amount": 50.00}],
 	    ... )
 	"""
+	ensure_desk_user()
 	import json
 
 	# Input validation
@@ -924,6 +936,7 @@ def get_partial_payment_summary(pos_profile: str) -> dict:
 	    frappe.PermissionError: If user lacks access
 	"""
 	# Input validation
+	ensure_desk_user()
 	if not pos_profile:
 		frappe.throw(_("POS Profile is required"))
 
@@ -963,6 +976,7 @@ def get_unpaid_summary(pos_profile: str) -> dict:
 	    frappe.PermissionError: If user lacks access
 	"""
 	# Input validation
+	ensure_desk_user()
 	if not pos_profile:
 		frappe.throw(_("POS Profile is required"))
 

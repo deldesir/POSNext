@@ -20,15 +20,23 @@ class TestReceiptShiftResolution(unittest.TestCase):
 			p.start()
 			self.addCleanup(p.stop)
 
+	def explicit(self, **shift):
+		self.db.get_value.return_value = pp.frappe._dict(shift)
+		with patch.object(pp.frappe, "session", MagicMock(user="cashier@example.com")):
+			return pp.resolve_pos_opening_shift("POSA-OS-26-0000009")
+
 	def test_explicit_open_shift_is_kept(self):
-		self.db.get_value.return_value = pp.frappe._dict(status="Open", docstatus=1)
-		self.assertEqual(pp.resolve_pos_opening_shift("POSA-OS-26-0000009"), "POSA-OS-26-0000009")
+		kept = self.explicit(status="Open", docstatus=1, user="cashier@example.com")
+		self.assertEqual(kept, "POSA-OS-26-0000009")
 		self.db.get_value.assert_called_once()
 
-	def test_explicit_closed_shift_is_refused(self):
-		self.db.get_value.return_value = pp.frappe._dict(status="Closed", docstatus=1)
+	def test_the_shift_of_another_cashier_is_refused(self):
 		with self.assertRaises(ValueError):
-			pp.resolve_pos_opening_shift("POSA-OS-26-0000009")
+			self.explicit(status="Open", docstatus=1, user="other@example.com")
+
+	def test_explicit_closed_shift_is_refused(self):
+		with self.assertRaises(ValueError):
+			self.explicit(status="Closed", docstatus=1, user="cashier@example.com")
 
 	def test_unknown_explicit_shift_is_refused(self):
 		self.db.get_value.return_value = None
