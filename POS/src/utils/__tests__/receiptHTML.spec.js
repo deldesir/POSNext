@@ -146,4 +146,10 @@ describe("buildReceiptHTML", () => {
 		expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
 		expect(html).toContain("A &amp; B &lt;i&gt;");
 	});
+
+	it("names the riyal by its code", () => {
+		const paper = text(buildReceiptHTML({ ...sale, currency: "SAR" }));
+		expect(paper).toContain("SAR");
+		expect(paper).not.toMatch(/[\uF0EA\u00EA]/);
+	});
 });

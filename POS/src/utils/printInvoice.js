@@ -232,8 +232,9 @@ export function buildReceiptHTML(invoiceData) {
 	const isReturn = Boolean(invoiceData.is_return);
 	const sgn = isReturn ? -1 : 1;
 	const money = (value) => formatCurrencyNumber(num(value));
+	// The riyal sign needs the till's own font, which paper does not have: its code is printed instead.
 	const moneyWithSymbol = (value) =>
-		formatCurrency(num(value), invoiceData.currency || DEFAULT_CURRENCY);
+		formatCurrency(num(value), invoiceData.currency || DEFAULT_CURRENCY).replace("\uF0EA", "SAR");
 
 	const items = invoiceData.items || [];
 	const itemsHtml = items
