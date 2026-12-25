@@ -353,7 +353,7 @@
 							>
 								<div class="text-start">
 									<div class="text-sm font-medium text-gray-900">
-										{{ payment.mode_of_payment }}
+										{{ __(payment.mode_of_payment) }}
 									</div>
 									<div v-if="payment.account" class="text-xs text-gray-500">
 										{{ payment.account }}

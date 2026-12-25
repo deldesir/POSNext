@@ -694,7 +694,7 @@
 											{{ receipt.customer || __("N/A") }}
 										</td>
 										<td class="px-4 py-3 text-sm text-gray-600 text-start">
-											{{ receipt.mode_of_payment }}
+											{{ __(receipt.mode_of_payment) }}
 										</td>
 										<td
 											class="px-4 py-3 text-sm font-semibold text-teal-800 text-start"
@@ -785,7 +785,7 @@
 												:for="`payment-${idx}`"
 												class="text-start text-sm md:text-base font-semibold text-gray-900 cursor-pointer"
 											>
-												{{ payment.mode_of_payment }}
+												{{ __(payment.mode_of_payment) }}
 											</label>
 										</div>
 
@@ -847,7 +847,7 @@
 												<h4
 													class="text-start text-sm md:text-base font-semibold text-gray-900"
 												>
-													{{ payment.mode_of_payment }}
+													{{ __(payment.mode_of_payment) }}
 												</h4>
 												<TranslatedHTML
 													:tag="'p'"

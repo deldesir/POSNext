@@ -96,7 +96,7 @@
 							>
 								<div class="flex-1 text-start">
 									<label class="text-sm font-medium text-gray-700">
-										{{ method.mode_of_payment }}
+										{{ __(method.mode_of_payment) }}
 									</label>
 								</div>
 								<div class="w-32">

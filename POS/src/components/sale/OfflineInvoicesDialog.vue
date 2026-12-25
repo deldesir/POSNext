@@ -146,7 +146,7 @@
 											:key="idx"
 											class="text-[10px] sm:text-xs px-2 py-0.5 bg-gray-100 rounded"
 										>
-											{{ payment.mode_of_payment }}:
+											{{ __(payment.mode_of_payment) }}:
 											{{ formatCurrency(payment.amount) }}
 										</span>
 									</div>
@@ -339,7 +339,7 @@
 							:key="idx"
 							class="flex justify-between text-xs sm:text-sm"
 						>
-							<span>{{ payment.mode_of_payment }}</span>
+							<span>{{ __(payment.mode_of_payment) }}</span>
 							<span class="font-semibold">{{ formatCurrency(payment.amount) }}</span>
 						</div>
 					</div>

@@ -875,7 +875,7 @@
 												:key="method.mode_of_payment"
 												:value="method.mode_of_payment"
 											>
-												{{ method.mode_of_payment }}
+												{{ __(method.mode_of_payment) }}
 											</option>
 										</select>
 									</div>
