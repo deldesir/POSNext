@@ -9,8 +9,8 @@ from frappe import translate
 TRANSLATIONS = Path(__file__).resolve().parents[1] / "translations"
 
 
-@frappe.whitelist()
-def get_app_translations():
+@frappe.whitelist(allow_guest=True)
+def get_app_translations(lang: str | None = None):
 	"""
 	Get all translations for the current user's language.
 	This is a wrapper around frappe.translate.get_all_translations
@@ -19,9 +19,19 @@ def get_app_translations():
 	pos_next's own translations override other apps' for the same source string;
 	the site's Translation records still override both.
 
+	Before the sign-in there is no user's language: the sign-in page asks for the one of
+	the device, and gets the strings pos_next ships in it, nothing of the site's own.
+
+	Args:
+		lang (str): Language of the device, read for the sign-in page only
+
 	Returns:
 		dict: Translation dictionary {source: translated}
 	"""
+	if frappe.session.user == "Guest":
+		shipped = {path.stem for path in TRANSLATIONS.glob("*.csv")}
+		return translate.get_translations_from_apps(lang, ["pos_next"]) if lang in shipped else {}
+
 	lang = frappe.local.lang or "en"
 	return {
 		**translate.get_all_translations(lang),

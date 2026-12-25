@@ -118,7 +118,7 @@ export const __ = translate
 
 /**
  * Determines the preferred locale for the current session.
- * Priority: Frappe boot config → localStorage → fallback ("en")
+ * Priority: Frappe boot config → localStorage → browser → fallback ("en")
  * @returns Lowercase locale code
  */
 const getLocale = (): string => {
@@ -127,6 +127,7 @@ const getLocale = (): string => {
   return (
     (window as any)?.frappe?.boot?.lang?.toLowerCase() ||
     window.localStorage?.getItem("pos_next_language")?.toLowerCase() ||
+    window.navigator?.language?.split("-")[0].toLowerCase() ||
     FALLBACK_LOCALE
   )
 }
@@ -156,12 +157,17 @@ function applyMessages(messages: Messages) {
   }, 100)
 }
 
+/** Whether the session cookie names a user, which it does not on the sign-in page */
+const signedIn = (): boolean => /(?:^|;\s*)user_id=(?!Guest(?:;|$))[^;]/.test(document.cookie)
+
 /**
- * Fetches translations from Frappe API.
+ * Fetches translations from Frappe API: in the user's language, or before the sign-in
+ * in the one asked for.
+ * @param locale - Language code of the device
  * @returns Translation dictionary or null on failure
  */
-async function requestTranslations() {
-  const messages = await call("pos_next.api.localization.get_app_translations", {})
+async function requestTranslations(locale: string) {
+  const messages = await call("pos_next.api.localization.get_app_translations", { lang: locale })
   return (messages as Messages) || null
 }
 
@@ -172,6 +178,9 @@ async function requestTranslations() {
  * 1. If preferCache: apply cached translations immediately (fast initial render)
  * 2. If cache is stale or forceNetwork: fetch fresh from API
  * 3. Update cache and re-apply if new translations received
+ *
+ * Before the sign-in the server gives pos_next's own strings only. They are applied when
+ * nothing is cached, and never cached themselves, so they do not replace a user's bundle.
  *
  * @param locale - Target locale code
  * @param options - Loading behavior options
@@ -194,7 +203,14 @@ async function loadLocale(locale: string, options: LoadOptions = {}) {
     }
   }
 
-  const entry = await translationCache.getFresh(target, () => requestTranslations(), {
+  if (!signedIn()) {
+    if (appliedFromCache) return true
+    const messages = await requestTranslations(target).catch(() => null)
+    if (messages) applyMessages(messages)
+    return Boolean(messages)
+  }
+
+  const entry = await translationCache.getFresh(target, () => requestTranslations(target), {
     force: forceNetwork,
   })
 
@@ -215,6 +231,7 @@ function fallbackFetch(locale?: string) {
   createResource({
     url: "pos_next.api.localization.get_app_translations",
     method: "GET",
+    params: { lang: locale || FALLBACK_LOCALE },
     cache: "translations",
     auto: true,
     transform: (messages: Messages) => applyMessages(messages),
