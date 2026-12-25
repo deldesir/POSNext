@@ -23,6 +23,35 @@ class TestAppTranslationsPrecedence(unittest.TestCase):
 		self.assertEqual(merged["Clear"], "واضح")
 
 
+class TestSignInPageTranslations(unittest.TestCase):
+	"""Before the sign-in, the page gets the shipped strings of the device's language only."""
+
+	def translations(self, lang):
+		with (
+			patch.object(localization.frappe, "session", frappe_dict(user="Guest")),
+			patch.object(localization.translate, "get_all_translations") as every_app,
+			patch.object(localization.translate, "get_user_translations") as site_records,
+			patch.object(
+				localization.translate, "get_translations_from_apps", return_value={"Sign in": "Se connecter"}
+			) as own,
+		):
+			result = localization.get_app_translations(lang)
+		every_app.assert_not_called()
+		site_records.assert_not_called()
+		return result, own
+
+	def test_the_device_language_is_served(self):
+		result, own = self.translations("fr")
+		self.assertEqual(result, {"Sign in": "Se connecter"})
+		own.assert_called_once_with("fr", ["pos_next"])
+
+	def test_a_language_not_shipped_gives_nothing(self):
+		for lang in (None, "", "xx", "../../fr"):
+			result, own = self.translations(lang)
+			self.assertEqual(result, {})
+			own.assert_not_called()
+
+
 class TestDefaultAllowedLocales(unittest.TestCase):
 	"""With no Allowed Languages in POS Settings, the switcher offers English, Arabic,
 	the site's language and the languages of its enabled desk users."""
