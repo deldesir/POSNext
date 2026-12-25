@@ -70,7 +70,9 @@ ERPNEXT_VALUES = [
 # its strings from RUNTIME_KEYS or WRAPPERS. A new call of this kind fails the
 # test until it is listed here and its strings have rows.
 DYNAMIC_CALLS = {
-	"components/invoices/InvoiceDetailDialog.vue": {"invoiceData.status"},
+	"components/ShiftClosingDialog.vue": {"payment.mode_of_payment", "receipt.mode_of_payment"},
+	"components/ShiftOpeningDialog.vue": {"method.mode_of_payment"},
+	"components/invoices/InvoiceDetailDialog.vue": {"invoiceData.status", "payment.mode_of_payment"},
 	"components/invoices/InvoiceManagement.vue": {
 		"invoice.status",
 		"payment.mode_of_payment",
@@ -85,6 +87,7 @@ DYNAMIC_CALLS = {
 		"validPayments[0].mode_of_payment",
 	},
 	"components/sale/ItemsSelector.vue": {"option.label"},
+	"components/sale/OfflineInvoicesDialog.vue": {"payment.mode_of_payment"},
 	"components/sale/PaymentDialog.vue": {
 		"acc.account_name || acc.name",
 		"lastSelectedMethod.mode_of_payment",
@@ -94,6 +97,7 @@ DYNAMIC_CALLS = {
 	"components/sale/PromotionManagement.vue": {'promotion.status || "Active"'},
 	"components/sale/ReturnInvoiceDialog.vue": {
 		"invoice.status",
+		"method.mode_of_payment",
 		"originalInvoice.status",
 		"suggestion.status",
 		"summaryRefundLabel",
