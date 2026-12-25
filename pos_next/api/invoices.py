@@ -2628,6 +2628,7 @@ def _remap_foreign_payment_modes(payments_data, current_profile, original_profil
 		.on(mop.name == ppm.mode_of_payment)
 		.select(ppm.mode_of_payment, mop.type)
 		.where((ppm.parent == current_profile) & (ppm.parenttype == "POS Profile"))
+		.orderby(ppm.idx)
 	).run(as_dict=True)
 
 	for row in rows:
