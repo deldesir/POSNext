@@ -1,7 +1,16 @@
 @import "./assets/IBMPlex/ibm-plex.css";
 @import "./assets/Inter/inter.css";
 @import "frappe-ui/style.css";
-@import "@abdulrysr/saudi-riyal-new-symbol-font/style.css";
+
+/*
+ * The font draws its one sign for two characters, U+F0EA and the letter ê.
+ * Limited to the first, it leaves every ê to the text font.
+ */
+@font-face {
+	font-family: "SaudiRiyalSymbol";
+	src: url("@abdulrysr/saudi-riyal-new-symbol-font/saudiriyalsymbol.ttf") format("truetype");
+	unicode-range: U+F0EA;
+}
 
 /* CSS Custom Properties for consistent z-index layering */
 :root {

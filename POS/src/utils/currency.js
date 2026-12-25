@@ -129,7 +129,7 @@ const SYMBOLS = {
 	CNY: "¥",
 	INR: "₹",
 	EGP: "E£",
-	SAR: "\u00EA",
+	SAR: "\uF0EA",
 	AED: "د.إ",
 };
 

@@ -56,6 +56,12 @@ describe("locale formatting", () => {
 		expect(formatCurrency(-5, "EGP")).toBe("-E£ 5.00")
 	})
 
+	it("writes the riyal with its own sign, not with the letter ê", () => {
+		setLocale("en")
+		expect(getCurrencySymbol("SAR")).toBe("\uF0EA")
+		expect(formatCurrency(12.5, "SAR")).toBe("\uF0EA 12.50")
+	})
+
 	it("routes useFormatters dates through the same helpers", () => {
 		setLocale("ar")
 		const f = useFormatters()
