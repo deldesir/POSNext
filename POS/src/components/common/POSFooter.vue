@@ -25,11 +25,13 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { call } from "@/utils/apiWrapper";
+import { footerBrand } from "@/utils/footerBrand";
 
 // Component state
-const footerText = ref("Powered by");
-const linkText = ref("BrainWise");
-const footerLink = ref("https://nexus.brainwise.me");
+const neutral = footerBrand(null);
+const footerText = ref(neutral.text);
+const linkText = ref(neutral.name);
+const footerLink = ref(neutral.url);
 const footerRoot = ref(null);
 const config = ref({});
 const serverValidationEnabled = ref(true);
@@ -75,10 +77,10 @@ const loadBrandingConfig = async () => {
 		if (response) {
 			config.value = response;
 
-			// Decode base64 encoded values
-			footerText.value = atob(response._t || "");
-			linkText.value = atob(response._l || "");
-			footerLink.value = atob(response._u || "");
+			const brand = footerBrand(response);
+			footerText.value = brand.text;
+			linkText.value = brand.name;
+			footerLink.value = brand.url;
 			serverValidationEnabled.value = response._v || false;
 
 			// Update check interval if provided
@@ -95,9 +97,9 @@ const loadBrandingConfig = async () => {
 	} catch (error) {
 		console.error("[BrainWise] Failed to load branding config:", error);
 		// Use fallback values
-		footerText.value = "Powered by";
-		linkText.value = "BrainWise";
-		footerLink.value = "https://nexus.brainwise.me";
+		footerText.value = neutral.text;
+		linkText.value = neutral.name;
+		footerLink.value = neutral.url;
 	}
 };
 
@@ -142,9 +144,7 @@ const logClientEvent = async (eventType, details = {}) => {
 const ensureBranding = () => {
 	if (!footerRoot.value) return;
 
-	const expectedBrand = atob(config.value._l || btoa("BrainWise"));
-	const expectedUrl = atob(config.value._u || btoa("https://nexus.brainwise.me"));
-	const expectedText = atob(config.value._t || btoa("Powered by"));
+	const { text: expectedText, name: expectedBrand, url: expectedUrl } = footerBrand(config.value);
 
 	// Check if values have been tampered
 	if (linkText.value !== expectedBrand) {

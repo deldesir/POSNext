@@ -5,7 +5,7 @@
 		<div class="max-w-md w-full space-y-8">
 			<div class="text-center">
 				<h2 class="mt-6 text-3xl font-extrabold text-gray-900">
-					{{ __("Sign in to POS Next") }}
+					{{ __("Sign in to POS") }}
 				</h2>
 				<p class="mt-2 text-sm text-gray-600">
 					{{ __("Access your point of sale system") }}
@@ -18,7 +18,7 @@
 					<div v-if="!loginAllowed" role="alert" class="rounded-md bg-amber-50 p-4 text-sm text-amber-900">
 						<p class="font-semibold">{{ __("Secure connection required") }}</p>
 						<p class="mt-1">
-							{{ __("Open POS Next over https:// to sign in. Passwords are never sent over an insecure connection.") }}
+							{{ __("Open POS over https:// to sign in. Passwords are never sent over an insecure connection.") }}
 						</p>
 					</div>
 					<div v-if="session.login.error" class="rounded-md bg-red-50 p-4">
