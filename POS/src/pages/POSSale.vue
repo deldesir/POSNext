@@ -518,7 +518,7 @@
 						{{
 							shiftStore.hasOpenShift
 								? __("A shift is still open")
-								: __("Welcome to POS Next")
+								: __("Welcome to POS")
 						}}
 					</h3>
 					<p class="mt-2 text-sm text-gray-500">
@@ -909,7 +909,7 @@
 								{{ __("Sign Out?") }}
 							</h3>
 							<p class="text-sm text-gray-600">
-								{{ __("You will be logged out of POS Next") }}
+								{{ __("You will be logged out of POS") }}
 							</p>
 						</div>
 

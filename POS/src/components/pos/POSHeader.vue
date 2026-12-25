@@ -6,8 +6,8 @@
 			<div class="w-16 flex-shrink-0 flex items-center justify-center">
 				<button
 					class="w-10 h-10 bg-pos-action rounded-lg flex items-center justify-center flex-shrink-0 hover:bg-pos-action-hover active:scale-95 transition-colors pos-focus"
-					:aria-label="'POS Next'"
-					:title="__('POS Next')"
+					:aria-label="'POS'"
+					:title="'POS'"
 				>
 					<svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24">
 						<path
@@ -25,7 +25,7 @@
 				<div class="flex items-center gap-1 sm:gap-4 min-w-0 flex-1 overflow-hidden">
 					<div class="min-w-0 flex-shrink overflow-hidden flex items-baseline gap-2">
 						<h1 class="text-pos-sm sm:text-pos-md font-bold text-pos-ink truncate flex-shrink">
-							{{ "POS Next" }}
+							{{ "POS" }}
 						</h1>
 						<span
 							class="hidden sm:inline text-xs font-medium text-gray-500 tabular-nums flex-shrink-0"

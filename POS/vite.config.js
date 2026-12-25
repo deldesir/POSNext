@@ -75,8 +75,8 @@ export default defineConfig({
 			// Registered from main.js at /pos-sw.js so its scope covers the /pos page
 			injectRegister: false,
 			manifest: {
-				name: "POSNext",
-				short_name: "POSNext",
+				name: "POS",
+				short_name: "POS",
 				description:
 					"Point of Sale system with real-time billing, stock management, and offline support",
 				theme_color: "#4F46E5",
